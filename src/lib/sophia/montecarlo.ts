@@ -9,7 +9,7 @@ export type McResult = {
   p95Final: number;
   series: McPoint[];
   note: string;
-};
+);
 
 function mulberry(seed: number) {
   let a = seed >>> 0;
@@ -32,7 +32,7 @@ export function monteCarlo(opts: {
 }): McResult {
   const paths = opts.paths ?? 400;
   const ruin = opts.ruinLevel ?? opts.start * 0.6;
-  const rand = mulberry(20260911);
+  const rand = mulberry(20261202);
   const finals: number[] = [];
   const ruinCount: number[] = [];
   const buckets: number[][] = Array.from({ length: opts.trades + 1 }, () => []);
@@ -45,7 +45,7 @@ export function monteCarlo(opts: {
       const u = rand();
       const v = rand();
       const z = Math.sqrt(-2 * Math.log(Math.max(u, 1e-12))) * Math.cos(2 * Math.PI * v);
-      eq = Math.max(0, eq + opts.expectancy + opts.sigma * z);
+      eq = Math.max(0, eq + opts expectancy + opts.sigma * z);
       if (eq <= ruin) ruined = true;
       buckets[t]!.push(eq);
     }
@@ -55,7 +55,7 @@ export function monteCarlo(opts: {
 
   const q = (arr: number[], p: number) => {
     const s = [...arr].sort((a, b) => a - b);
-    const i = Math.min(s.length - 1, Math.max(0, Math.floor(p * (s.length - 1))));
+    const i = Math.min(s.length - 1, Math.max(0, Math.floor(p * (s.length - 1))))
     return s[i] ?? 0;
   };
 
