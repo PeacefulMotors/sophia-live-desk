@@ -1,4 +1,4 @@
-import type { PaperSlot } from "./types";
+import type { PaperSlot } from "./	ypes";
 
 export type SessionState = {
   phase: "preopen" | "open" | "closed" | "weekend";
@@ -9,10 +9,33 @@ export type SessionState = {
   paperSlot: PaperSlot;
   eventName?: string;
   eventNote?: string;
+  nextEvent?: { name: string; at: string };
 };
 
-const CPI_DAY = "2026-09-11";
-const FOMC_DAYS = new Set(["2026-09-15", "2026-09-16"]);
+/** December 2026 economic calendar (BLS / Fed official schedules). */
+const EVENTS: { id: string; ymd: string; name: string; atEt: string; note: string }[] = [
+  {
+    id: "nfp-dec4",
+    ymd: "2026-12-04",
+    name: "November jobs report (NFP)",
+    atEt: "08:30",
+    note: "NFP Friday 8:30 ET. LIVE locked through the print. Paper may still size liquid ETFs — that is not an NFP bet.",
+  },
+  {
+    id: "fomc-dec8-9",
+    ymd: "2026-12-08",
+    name: "FOMC Dec 8–9 (statement 2pm ET Dec 9)",
+    atEt: "14:00",
+    note: "Fed decision window Dec 8–9. Statement 2:00 PM ET Wednesday Dec 9 with new SEP projections. LIVE locked. Paper stays at sleeve caps.",
+  },
+  {
+    id: "cpi-dec10",
+    ymd: "2026-12-10",
+    name: "November CPI",
+    atEt: "08:30",
+    note: "CPI Thursday 8:30 ET. LIVE locked until 10:30 ET. Paper may size liquid ETFs — not a CPI bet. Do not chase the first spike.",
+  },
+];
 
 function nyParts(d = new Date()) {
   const fmt = new Intl.DateTimeFormat("en-US", {
@@ -33,8 +56,13 @@ function nyParts(d = new Date()) {
     weekday: parts.weekday ?? "",
     hour: Number(parts.hour),
     minute: Number(parts.minute),
-    clock: `${parts.hour}:${parts.minute} ET`,
+    clock: `${parts.hour ?? "00"}:${parts.minute ?? "00"} ET`,
   };
+}
+
+function minsOf(ymd: string, atEt: string) {
+  const [hh, mm] = atEt.split(":").map(Number);
+  return { ymd, mins: hh * 60 + mm };
 }
 
 export function sessionState(now = new Date()): SessionState {
@@ -46,21 +74,41 @@ export function sessionState(now = new Date()): SessionState {
   let eventName: string | undefined;
   let eventNote: string | undefined;
 
-  if (p.ymd === CPI_DAY) {
-    eventLock = mins < 10 * 60 + 30;
-    eventName = "CPI 8:30 ET";
-    eventNote = eventLock
-      ? "August CPI printed 8:30 ET: headline +0.4% MoM / +3.4% YoY (in line); core +0.3% MoM (hot vs 0.2%) / +2.4% YoY. Gasoline +3.9%. LIVE locked until 10:30 ET. Paper may size liquid ETFs — that is not a CPI bet."
-      : "CPI printed hot on core (+0.3% MoM). FOMC Wed 16 Sep, hike odds ~80–90%. Size stays at sleeve caps. Do not chase the first spike.";
-  }
-  if (FOMC_DAYS.has(p.ymd)) {
+  // FOMC: lock all of Dec 8 and Dec 9 until the 2pm ET statement.
+  if (p.ymd === "2026-12-08") {
     eventLock = true;
     eventName = "FOMC";
-    eventNote = "Fed decision window. SOPHIA event circuit is on — no new live risk.";
+    eventNote = EVENTS.find((e) => e.id === "fomc-dec8-9")?.note;
+  }
+  if (p.ymd === "2026-12-09" && mins < 14 * 60) {
+    eventLock = true;
+    eventName = "FOMC";
+    eventNote = EVENTS.find((e) => e.id === "fomc-dec8-9")?.note;
+  }
+  // NFP Dec 4: lock 8:30–10:30 ET.
+  if (p.ymd === "2026-12-04" && mins >= 8 * 60 + 30 && mins < 10 * 60 + 30) {
+    eventLock = true;
+    eventName = "NFP";
+    eventNote = EVENTS.find((e) => e.id === "nfp-dec4")?.note;
+  }
+  // CPI Dec 10: lock 8:30–10:30 ET.
+  if (p.ymd === "2026-12-10" && mins >= 8 * 60 + 30 && mins < 10 * 60 + 30) {
+    eventLock = true;
+    eventName = "CPI";
+    eventNote = EVENTS.find((e) => e.id === "cpi-dec10")?.note;
   }
 
   const paperAllowed = !weekend && mins >= 4 * 60 && mins < 16 * 60;
   const slot = paperSlotFromMins(weekend, mins);
+
+  const nextEvent = EVENTS.map((e) => {
+    const t = minsOf(e.ymd, e.atEt);
+    const eventMins = t.mins;
+    const eventDate = new Date(`${t.ymd}T${String(Math.floor(eventMins / 60)).padStart(2, "0")}:00:00-05:00`);
+    return { name: e.name, at: eventDate.toISOString(), sort: eventDate.getTime() };
+  })
+    .filter((e) => e.sort > now.getTime())
+    .sort((a, b) => a.sort - b.sort)[0];
 
   if (weekend) {
     return {
@@ -72,6 +120,7 @@ export function sessionState(now = new Date()): SessionState {
       paperSlot: "closed",
       eventName,
       eventNote,
+      nextEvent: nextEvent ? { name: nextEvent.name, at: nextEvent.at } : undefined,
     };
   }
   if (mins < 9 * 60 + 30) {
@@ -84,6 +133,7 @@ export function sessionState(now = new Date()): SessionState {
       paperSlot: slot,
       eventName,
       eventNote,
+      nextEvent: nextEvent ? { name: nextEvent.name, at: nextEvent.at } : undefined,
     };
   }
   if (mins < 16 * 60) {
@@ -96,6 +146,7 @@ export function sessionState(now = new Date()): SessionState {
       paperSlot: slot,
       eventName,
       eventNote,
+      nextEvent: nextEvent ? { name: nextEvent.name, at: nextEvent.at } : undefined,
     };
   }
   return {
@@ -107,6 +158,7 @@ export function sessionState(now = new Date()): SessionState {
     paperSlot: "closed",
     eventName,
     eventNote,
+    nextEvent: nextEvent ? { name: nextEvent.name, at: nextEvent.at } : undefined,
   };
 }
 
