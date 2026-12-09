@@ -10,33 +10,89 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as SophiaRouteImport } from './routes/sophia'
+import { Route as ApiSophiaFindRouteImport } from './routes/api/sophia/find'
+import { Route as ApiSophiaOrderRouteImport } from './routes/api/sophia/order'
+import { Route as ApiSophiaReviewRouteImport } from './routes/api/sophia/review'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SophiaRoute = SophiaRouteImport.update({
+  id: '/sophia',
+  path: '/sophia',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSophiaFindRoute = ApiSophiaFindRouteImport.update({
+  id: '/api/sophia/find',
+  path: '/api/sophia/find',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSophiaOrderRoute = ApiSophiaOrderRouteImport.update({
+  id: '/api/sophia/order',
+  path: '/api/sophia/order',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSophiaReviewRoute = ApiSophiaReviewRouteImport.update({
+  id: '/api/sophia/review',
+  path: '/api/sophia/review',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/sophia': typeof SophiaRoute
+  '/api/sophia/find': typeof ApiSophiaFindRoute
+  '/api/sophia/order': typeof ApiSophiaOrderRoute
+  '/api/sophia/review': typeof ApiSophiaReviewRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/sophia': typeof SophiaRoute
+  '/api/sophia/find': typeof ApiSophiaFindRoute
+  '/api/sophia/order': typeof ApiSophiaOrderRoute
+  '/api/sophia/review': typeof ApiSophiaReviewRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/sophia': typeof SophiaRoute
+  '/api/sophia/find': typeof ApiSophiaFindRoute
+  '/api/sophia/order': typeof ApiSophiaOrderRoute
+  '/api/sophia/review': typeof ApiSophiaReviewRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/sophia'
+    | '/api/sophia/find'
+    | '/api/sophia/order'
+    | '/api/sophia/review'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/sophia'
+    | '/api/sophia/find'
+    | '/api/sophia/order'
+    | '/api/sophia/review'
+  id:
+    | '__root__'
+    | '/'
+    | '/sophia'
+    | '/api/sophia/find'
+    | '/api/sophia/order'
+    | '/api/sophia/review'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  SophiaRoute: typeof SophiaRoute
+  ApiSophiaFindRoute: typeof ApiSophiaFindRoute
+  ApiSophiaOrderRoute: typeof ApiSophiaOrderRoute
+  ApiSophiaReviewRoute: typeof ApiSophiaReviewRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +104,43 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/sophia': {
+      id: '/sophia'
+      path: '/sophia'
+      fullPath: '/sophia'
+      preLoaderRoute: typeof SophiaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/sophia/find': {
+      id: '/api/sophia/find'
+      path: '/api/sophia/find'
+      fullPath: '/api/sophia/find'
+      preLoaderRoute: typeof ApiSophiaFindRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/sophia/order': {
+      id: '/api/sophia/order'
+      path: '/api/sophia/order'
+      fullPath: '/api/sophia/order'
+      preLoaderRoute: typeof ApiSophiaOrderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/sophia/review': {
+      id: '/api/sophia/review'
+      path: '/api/sophia/review'
+      fullPath: '/api/sophia/review'
+      preLoaderRoute: typeof ApiSophiaReviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  SophiaRoute: SophiaRoute,
+  ApiSophiaFindRoute: ApiSophiaFindRoute,
+  ApiSophiaOrderRoute: ApiSophiaOrderRoute,
+  ApiSophiaReviewRoute: ApiSophiaReviewRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
