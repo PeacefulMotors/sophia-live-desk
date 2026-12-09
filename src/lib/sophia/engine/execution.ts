@@ -11,7 +11,7 @@
 //   4. a real broker adapter is registered (none ship in this file)
 // This module never retries, never splits, never market-orders.
 
-import { RAILS, sophiaReview, type MarketContext, type SophiaPacket, type TradeCard } from "./gates.ts";
+import { RAILS, sophiaReview, type MarketContext, type Rails, type SophiaPacket, type TradeCard } from "./gates.ts";
 
 export type Mode = "PAPER" | "LIVE";
 
@@ -82,7 +82,7 @@ export const MAX_QUOTE_AGE_MS = 60_000;
 export const APPROVAL_TTL_MS = 5 * 60_000;
 export const UNLOCK = { consecutive: 10, minScore: 7 } as const;
 
-export function newLedger(day: string, cash = RAILS.sleeve): Ledger {
+export function newLedger(day: string, cash: number = RAILS.account): Ledger {
   return { cash, positions: [], realizedToday: 0, day, fills: [], scoreHistory: [], humanMustApprove: false };
 }
 
@@ -107,12 +107,12 @@ function feesFor(legs: Leg[], qty: number) {
   return legs.reduce((s, l) => s + (l.multiplier === 100 ? FEES.perContract * l.ratio * qty : FEES.perShare * l.ratio * qty), 0);
 }
 
-export function unlockStatus(ledger: Ledger) {
+export function unlockStatus(ledger: Ledger, rails: Rails = RAILS) {
   const recent = ledger.scoreHistory.slice(-UNLOCK.consecutive);
   const streak = recent.length === UNLOCK.consecutive && recent.every((s) => s >= UNLOCK.minScore);
   const reasons: string[] = [];
   if (!streak) reasons.push(`need ${UNLOCK.consecutive} consecutive paper fills at ${UNLOCK.minScore}+ (have ${trailingStreak(ledger.scoreHistory)})`);
-  if (ledger.positions.length >= RAILS.maxPositions) reasons.push(`positions ${ledger.positions.length} >= ${RAILS.maxPositions}`);
+  if (ledger.positions.length >= rails.maxPositions) reasons.push(`positions ${ledger.positions.length} >= ${rails.maxPositions}`);
   if (!ledger.humanMustApprove) reasons.push("human_must_approve not confirmed ON");
   return { unlocked: reasons.length === 0, reasons };
 }
@@ -139,7 +139,9 @@ export class PaperBroker implements BrokerAdapter {
   async submit(intent: OrderIntent): Promise<Fill> {
     const { expected } = realisticNet(intent.legs);
     // A real limit order only fills if the market reaches it.
-    if (expected > intent.limit) throw new Error(`no fill: realistic price ${expected.toFixed(2)} above limit ${intent.limit.toFixed(2)}`);
+    const credit = expected < 0;
+    if (credit ? -expected < intent.limit : expected > intent.limit)
+      throw new Error(`no fill: realistic ${credit ? "credit" : "price"} ${Math.abs(expected).toFixed(2)} ${credit ? "below" : "above"} limit ${intent.limit.toFixed(2)}`);
     const mult = intent.legs[0].multiplier;
     const fees = feesFor(intent.legs, intent.qty);
     const cashOut = expected * mult * intent.qty + fees;
@@ -151,7 +153,7 @@ export class PaperBroker implements BrokerAdapter {
       netPrice: expected,
       fees: Math.round(fees * 100) / 100,
       cashOut: Math.round(cashOut * 100) / 100,
-      maxLoss: Math.round(cashOut * 100) / 100,
+      maxLoss: Math.round((intent.card.maxLossPerUnit != null ? intent.card.maxLossPerUnit * intent.qty : cashOut) * 100) / 100,
       time: this.clock().toISOString(),
       broker: this.name,
     };
@@ -165,6 +167,7 @@ export type ExecuteDeps = {
   live?: BrokerAdapter;
   env?: { SOPHIA_LIVE_ENABLED?: string; SOPHIA_OWNER_SECRET?: string };
   /** server-only HMAC check (approval.server.ts). Without it LIVE is always refused. */
+  rails?: Rails;
   verifyApproval?: (intent: OrderIntent, secret: string | undefined, now: number) => string | null;
   now?: () => number;
 };
@@ -192,38 +195,44 @@ export async function execute(intent: OrderIntent, deps: ExecuteDeps): Promise<A
   }
   const m0 = intent.legs[0].multiplier;
   const feePerUnit = feesFor(intent.legs, intent.qty) / intent.qty;
+  const rails = deps.rails ?? RAILS;
   const card: TradeCard = {
     ...intent.card,
     symbol: intent.symbol,
     qty: intent.qty,
-    debit: net.expected,
-    // true max loss per unit includes fees — scored the way the account will feel it
-    maxLossPerUnit: net.expected * m0 + feePerUnit,
-    notional: net.expected * m0 * intent.qty + feePerUnit * intent.qty,
+    debit: Math.abs(net.expected),
+    // builder supplies true max loss (credit spreads differ); otherwise debit + fees
+    maxLossPerUnit: intent.card.maxLossPerUnit ?? net.expected * m0 + feePerUnit,
+    notional: intent.card.notional ?? net.expected * m0 * intent.qty + feePerUnit * intent.qty,
     limitPrice: intent.limit,
     liveQuote: true,
   };
-  const packet = sophiaReview(card, { ...deps.ctx, openPositions: deps.ledger.positions.length });
+  const packet = sophiaReview(card, { ...deps.ctx, openPositions: deps.ledger.positions.length }, rails);
   if (packet.verdict !== "READY FOR TALOS REVIEW") {
     return { ok: false, stage: "gates", reasons: [...packet.failed.map((g) => `${g} FAIL`), ...packet.flagged.map((g) => `${g} FLAG`)] };
   }
 
   // 2. rails
   const mult = intent.legs[0].multiplier;
-  const worstCash = net.worst * mult * intent.qty + feesFor(intent.legs, intent.qty);
-  const rails: string[] = [];
-  if (worstCash > RAILS.maxNotional) rails.push(`worst-case notional $${worstCash.toFixed(2)} > $${RAILS.maxNotional}`);
-  if (worstCash > deps.ledger.cash) rails.push(`insufficient cash $${deps.ledger.cash.toFixed(2)}`);
-  if (deps.ledger.realizedToday <= -RAILS.dailyLossLimit) rails.push(`daily loss limit $${RAILS.dailyLossLimit} hit`);
-  if (deps.ledger.positions.length >= RAILS.maxPositions) rails.push(`max ${RAILS.maxPositions} positions`);
-  if (rails.length) return { ok: false, stage: "rails", reasons: rails };
+  const isCredit = net.expected < 0;
+  const worstCash = isCredit
+    ? (card.maxLossPerUnit ?? 0) * intent.qty // collateral held
+    : net.worst * mult * intent.qty + feesFor(intent.legs, intent.qty);
+  const worstLoss = (card.maxLossPerUnit ?? worstCash / intent.qty) * intent.qty;
+  const blocked: string[] = [];
+  if (worstLoss > rails.maxRisk) blocked.push(`max loss $${worstLoss.toFixed(2)} > risk budget $${rails.maxRisk.toFixed(2)}`);
+  if (worstCash > rails.maxNotional) blocked.push(`capital $${worstCash.toFixed(2)} > per-trade cap $${rails.maxNotional.toFixed(2)}`);
+  if (worstCash > deps.ledger.cash) blocked.push(`insufficient cash $${deps.ledger.cash.toFixed(2)}`);
+  if (deps.ledger.realizedToday <= -rails.dailyLossLimit) blocked.push(`daily loss limit $${rails.dailyLossLimit} hit`);
+  if (deps.ledger.positions.length >= rails.maxPositions) blocked.push(`max ${rails.maxPositions} positions`);
+  if (blocked.length) return { ok: false, stage: "rails", reasons: blocked };
 
   // 3. live lock
   let broker = deps.paper;
   if (intent.mode === "LIVE") {
     const lock: string[] = [];
     if (deps.env?.SOPHIA_LIVE_ENABLED !== "true") lock.push("SOPHIA_LIVE_ENABLED is not true");
-    lock.push(...unlockStatus(deps.ledger).reasons);
+    lock.push(...unlockStatus(deps.ledger, rails).reasons);
     if (!deps.live) lock.push("no live broker adapter registered");
     if (lock.length) return { ok: false, stage: "live-lock", reasons: lock };
     const bad = deps.verifyApproval ? deps.verifyApproval(intent, deps.env?.SOPHIA_OWNER_SECRET, t) : "approval verifier not available (server only)";

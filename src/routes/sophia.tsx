@@ -1,278 +1,257 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
-import { sophiaReview, RAILS, type MarketContext, type TradeCard } from "@/lib/sophia/engine/gates";
-import { closePosition, execute, newLedger, PaperBroker, realisticNet, reconcile, unlockStatus, type Leg, type Ledger } from "@/lib/sophia/engine/execution";
+import { useEffect, useState } from "react";
+import type { Finding } from "@/lib/sophia/engine/finder";
+import { railsFor, type MarketContext, type Rails } from "@/lib/sophia/engine/gates";
+import { closePosition, execute, newLedger, PaperBroker, unlockStatus, type Ledger } from "@/lib/sophia/engine/execution";
+import type { Candidate } from "@/lib/sophia/engine/strategies";
 
-export const Route = createFileRoute("/sophia")({ component: SophiaDesk });
+export const Route = createFileRoute("/sophia")({ component: SophiaFinder });
 
-const LEDGER_KEY = "sophia.paper.ledger.v1";
-
-const FIX_HINT: Record<string, string> = {
-  G1: "Needs SPY close ≥ 750 AND volume ≥ its 20-day average.",
-  G2: "No FOMC / CPI / NFP / jobless claims in the 72h after entry (claims are every Thursday).",
-  G3: "Ticker ASCII sum mod 4 = 0, or SPY/QQQ/IWM/DIA/VIX.",
-  G4: "Must be a debit spread.",
-  G5: "Debit × 100 × qty must be $30 or less.",
-  G6: "Fewer than 3 paper positions open.",
-  G7: "Enter 2+ price sources within 0.5% of each other.",
-  Sizing: `Max loss incl. fees ≤ $${RAILS.maxRisk.toFixed(2)} and notional ≤ $${RAILS.maxNotional}. Two-leg fees alone are $1.30.`,
-  Timing: "Write a limit and fill at or under it on a live quote.",
-  ExitPlan: "Write both a target and a stop.",
+const LEDGER_KEY = "sophia.paper.ledger.v2";
+const SETTINGS_KEY = "sophia.settings.v1";
+const NAMES: Record<Candidate["strategy"], string> = {
+  long_call: "Long call",
+  long_put: "Long put",
+  bull_call_debit: "Bull call spread",
+  bear_put_debit: "Bear put spread",
+  bull_put_credit: "Bull put credit spread",
+  bear_call_credit: "Bear call credit spread",
+  shares: "Shares",
 };
 
-function loadLedger(): Ledger {
+type FindResponse = { rails: Rails; ctx: MarketContext; findings: Finding[]; skipped: string[]; dataErrors: string[]; at: string };
+
+const money = (n: number | null | undefined) => (n != null && Number.isFinite(n) ? `$${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : "unlimited");
+
+function load<T>(k: string, fallback: T): T {
   try {
-    const raw = localStorage.getItem(LEDGER_KEY);
-    if (raw) return JSON.parse(raw) as Ledger;
+    const raw = localStorage.getItem(k);
+    return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
-    /* storage unavailable */
+    return fallback;
   }
-  return newLedger(new Date().toISOString().slice(0, 10));
+}
+function save(k: string, v: unknown) {
+  try {
+    localStorage.setItem(k, JSON.stringify(v));
+  } catch {
+    /* ignore */
+  }
 }
 
-function num(v: string) {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : 0;
+function Chip({ v, label }: { v: string; label: string }) {
+  const c = v === "PASS" ? "bg-emerald-600" : v === "FAIL" ? "bg-red-600" : "bg-amber-500";
+  return <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold text-white ${c}`}>{label}</span>;
 }
 
-function Field({ label, value, onChange, type = "text", hint }: { label: string; value: string; onChange: (v: string) => void; type?: string; hint?: string }) {
+function CandidateRow({ c }: { c: Candidate }) {
   return (
-    <label className="flex flex-col gap-1 text-xs">
-      <span className="text-fg/70">{label}</span>
-      <input
-        className="rounded-md border border-fg/20 bg-transparent px-2 py-2 text-sm text-fg"
-        type={type}
-        inputMode={type === "number" ? "decimal" : undefined}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      />
-      {hint && <span className="text-[11px] text-fg/50">{hint}</span>}
-    </label>
+    <div className="text-xs text-fg/80">
+      <b className="text-fg">{NAMES[c.strategy]}</b> ×{c.qty} · risk {money(c.maxLossPerUnit * c.qty)} · max gain {money(c.maxGainPerUnit == null ? null : c.maxGainPerUnit * c.qty)} · win{" "}
+      {(c.pop * 100).toFixed(0)}% · edge {c.edge.toFixed(2)}
+    </div>
   );
 }
 
-function Verdict({ v }: { v: string }) {
-  const c = v === "PASS" ? "bg-emerald-600" : v === "FAIL" ? "bg-red-600" : "bg-amber-500";
-  return <span className={`rounded px-2 py-0.5 text-xs font-semibold text-white ${c}`}>{v}</span>;
-}
-
-function SophiaDesk() {
-  const [ledger, setLedger] = useState<Ledger>(() => newLedger(new Date().toISOString().slice(0, 10)));
-  useEffect(() => setLedger(loadLedger()), []);
-  useEffect(() => {
-    try {
-      localStorage.setItem(LEDGER_KEY, JSON.stringify(ledger));
-    } catch {
-      /* ignore */
-    }
-  }, [ledger]);
-
-  const [f, setF] = useState({
-    symbol: "SPY",
-    longStrike: "SPY 760C",
-    longBid: "0.10",
-    longAsk: "0.12",
-    shortStrike: "SPY 765C",
-    shortBid: "0.09",
-    shortAsk: "0.11",
-    qty: "1",
-    limit: "0.02",
-    target: "0.05",
-    stop: "0.01",
-    src1: "",
-    src2: "",
-    spyClose: "",
-    spyVol: "",
-    spyAvg: "",
-    events: "",
-    cpiVerified: false,
-  });
-  const set = (k: keyof typeof f) => (v: string) => setF((s) => ({ ...s, [k]: v }));
+function SophiaFinder() {
+  const [account, setAccount] = useState("300");
+  const [riskPct, setRiskPct] = useState("5");
+  const [symbols, setSymbols] = useState("SPY,QQQ,IWM,AAPL,MSFT,NVDA,AMD,META,AMZN,GOOGL,TSLA,XLF,XLE,GLD,SLV");
+  const [ledger, setLedger] = useState<Ledger>(() => newLedger(new Date().toISOString().slice(0, 10), 300));
+  const [data, setData] = useState<FindResponse | null>(null);
+  const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const legs: Leg[] = useMemo(
-    () => [
-      { instrument: f.longStrike, side: "BUY", ratio: 1, bid: num(f.longBid), ask: num(f.longAsk), multiplier: 100 },
-      { instrument: f.shortStrike, side: "SELL", ratio: 1, bid: num(f.shortBid), ask: num(f.shortAsk), multiplier: 100 },
-    ],
-    [f],
-  );
+  useEffect(() => {
+    const s = load(SETTINGS_KEY, { account: "300", riskPct: "5", symbols });
+    setAccount(s.account);
+    setRiskPct(s.riskPct);
+    setSymbols(s.symbols);
+    setLedger(load(LEDGER_KEY, newLedger(new Date().toISOString().slice(0, 10), Number(s.account) || 300)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => save(LEDGER_KEY, ledger), [ledger]);
+  useEffect(() => save(SETTINGS_KEY, { account, riskPct, symbols }), [account, riskPct, symbols]);
 
-  const ctx: MarketContext = useMemo(
-    () => ({
-      spyClose: f.spyClose ? num(f.spyClose) : undefined,
-      spyVolume: f.spyVol ? num(f.spyVol) : undefined,
-      spyVolumeAvg20: f.spyAvg ? num(f.spyAvg) : undefined,
-      openPositions: ledger.positions.length,
-      cpiVerified: f.cpiVerified,
-      events: f.events
-        .split(/\n|,/)
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .map((line) => {
-          const [kind, time] = line.split(/\s+/);
-          return { kind: (kind?.toUpperCase() ?? "CLAIMS") as "FOMC" | "CPI" | "NFP" | "CLAIMS", time: time ?? "" };
-        }),
-    }),
-    [f, ledger.positions.length],
-  );
+  const acct = Math.max(1, Number(account) || 0);
+  // a fresh ledger follows the account size; once trades exist, only Reset changes it
+  useEffect(() => {
+    setLedger((l) => (l.fills.length === 0 && l.positions.length === 0 && l.cash !== acct ? newLedger(l.day, acct) : l));
+  }, [acct]);
+  const rails = railsFor(acct, Math.max(0.1, Number(riskPct) || 5) / 100);
 
-  let net: ReturnType<typeof realisticNet> | null = null;
-  try {
-    net = realisticNet(legs);
-  } catch {
-    net = null;
+  async function find() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const q = new URLSearchParams({ symbols, account: String(acct), risk: String(rails.riskPct), positions: String(ledger.positions.length) });
+      const r = await fetch(`/api/sophia/find?${q}`);
+      if (!r.ok) throw new Error(`scan failed (${r.status})`);
+      setData((await r.json()) as FindResponse);
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
   }
 
-  const entryTime = new Date().toISOString();
-  const card: TradeCard = {
-    symbol: f.symbol,
-    entryTime,
-    structure: "debit_spread",
-    debit: net?.expected ?? 0,
-    qty: Math.max(1, Math.floor(num(f.qty))),
-    maxLossPerUnit: net ? net.expected * 100 + 1.3 : undefined,
-    limitPrice: num(f.limit),
-    fillPrice: net?.expected,
-    liveQuote: true,
-    target: f.target ? num(f.target) : undefined,
-    stop: f.stop ? num(f.stop) : undefined,
-    sources: [f.src1, f.src2].filter(Boolean).map((p, i) => ({ source: `src${i + 1}`, price: num(p) })),
-  };
-  const packet = sophiaReview(card, ctx);
-  const unlock = unlockStatus(ledger);
-
-  async function paperTrade() {
-    setMsg(null);
+  async function paper(f: Finding) {
+    const now = Date.now();
     const r = await execute(
-      {
-        id: `p-${Date.now()}`,
-        mode: "PAPER",
-        symbol: f.symbol.toUpperCase(),
-        legs,
-        qty: card.qty,
-        limit: num(f.limit),
-        quoteTime: new Date().toISOString(),
-        card,
-      },
-      { ledger, ctx, paper: new PaperBroker() },
+      { id: `${f.symbol}-${now}`, mode: "PAPER", symbol: f.symbol, legs: f.best.legs, qty: f.best.qty, limit: f.best.limit, quoteTime: new Date(now).toISOString(), card: f.card },
+      { ledger, ctx: data?.ctx ?? {}, paper: new PaperBroker(), rails },
     );
     if (r.ok) {
       setLedger(r.ledger);
-      setMsg({ ok: true, text: `Paper fill: ${r.fill.qty} @ ${r.fill.netPrice.toFixed(2)} · fees $${r.fill.fees} · cost $${r.fill.cashOut} · score ${r.packet.execution.score}/10` });
-    } else {
-      setMsg({ ok: false, text: `Blocked at ${r.stage}: ${r.reasons.join("; ")}` });
-    }
+      setMsg({ ok: true, text: `Paper fill ${f.symbol} ${NAMES[f.best.strategy]} ×${r.fill.qty} @ ${r.fill.netPrice.toFixed(2)} · fees $${r.fill.fees} · score ${r.packet.execution.score}/10` });
+    } else setMsg({ ok: false, text: `${f.symbol} blocked at ${r.stage}: ${r.reasons.join("; ")}` });
   }
 
-  function closeAt(intentId: string) {
-    const exitLegs: Leg[] = legs.map((l) => ({ ...l, side: l.side === "BUY" ? "SELL" : "BUY" }));
+  function closeAtEntry(intentId: string) {
+    const fill = ledger.fills.find((x) => x.intentId === intentId);
+    const f = data?.findings.find((x) => intentId.startsWith(`${x.symbol}-`));
+    if (!fill || !f) return setMsg({ ok: false, text: "Re-scan to get current quotes before closing." });
     try {
-      setLedger(closePosition(ledger, intentId, exitLegs));
-      setMsg({ ok: true, text: "Closed at current quotes (realistic exit)." });
+      setLedger(closePosition(ledger, intentId, f.best.legs.map((l) => ({ ...l, side: l.side === "BUY" ? "SELL" : "BUY" }))));
+      setMsg({ ok: true, text: "Closed at current quotes." });
     } catch (e) {
       setMsg({ ok: false, text: (e as Error).message });
     }
   }
 
+  const unlock = unlockStatus(ledger, rails);
+
   return (
     <div className="min-h-dvh bg-bg text-fg">
       <div className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6">
         <header className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-lg font-semibold">SOPHIA Engine</h1>
+          <h1 className="text-lg font-semibold">SOPHIA Trade Finder</h1>
           <div className="flex gap-2 text-xs">
             <span className="rounded bg-sky-700 px-2 py-0.5 font-semibold text-white">PAPER</span>
             <span className="rounded bg-red-700 px-2 py-0.5 font-semibold text-white">LIVE LOCKED</span>
           </div>
         </header>
 
-        <section className="grid gap-3 rounded-lg border border-fg/15 p-3 sm:grid-cols-4">
-          <Field label="Symbol" value={f.symbol} onChange={set("symbol")} />
-          <Field label="Qty" value={f.qty} onChange={set("qty")} type="number" />
-          <Field label="Limit (net debit)" value={f.limit} onChange={set("limit")} type="number" />
+        <section className="grid gap-3 rounded-lg border border-fg/15 p-3 sm:grid-cols-3">
+          <label className="flex flex-col gap-1 text-xs">
+            <span className="text-fg/70">Account size ($)</span>
+            <input className="rounded-md border border-fg/20 bg-transparent px-2 py-2 text-sm" inputMode="decimal" value={account} onChange={(e) => setAccount(e.target.value)} />
+          </label>
+          <label className="flex flex-col gap-1 text-xs">
+            <span className="text-fg/70">Risk per trade (%)</span>
+            <input className="rounded-md border border-fg/20 bg-transparent px-2 py-2 text-sm" inputMode="decimal" value={riskPct} onChange={(e) => setRiskPct(e.target.value)} />
+          </label>
           <div className="text-xs text-fg/70">
-            Realistic fill
-            <div className="text-lg font-semibold text-fg">{net ? net.expected.toFixed(2) : "—"}</div>
-            <div>mid {net?.mid.toFixed(3) ?? "—"} · worst {net?.worst.toFixed(2) ?? "—"}</div>
+            Per trade: risk up to <b className="text-fg">{money(rails.maxRisk)}</b>, capital up to <b className="text-fg">{money(rails.maxNotional)}</b>. Daily stop{" "}
+            {money(rails.dailyLossLimit)}.
           </div>
-          <Field label="Buy leg" value={f.longStrike} onChange={set("longStrike")} />
-          <Field label="Buy bid" value={f.longBid} onChange={set("longBid")} type="number" />
-          <Field label="Buy ask" value={f.longAsk} onChange={set("longAsk")} type="number" />
-          <div />
-          <Field label="Sell leg" value={f.shortStrike} onChange={set("shortStrike")} />
-          <Field label="Sell bid" value={f.shortBid} onChange={set("shortBid")} type="number" />
-          <Field label="Sell ask" value={f.shortAsk} onChange={set("shortAsk")} type="number" />
-          <div />
-          <Field label="Target" value={f.target} onChange={set("target")} type="number" />
-          <Field label="Stop" value={f.stop} onChange={set("stop")} type="number" />
-          <Field label="Underlying price, source 1" value={f.src1} onChange={set("src1")} type="number" />
-          <Field label="Underlying price, source 2" value={f.src2} onChange={set("src2")} type="number" />
-          <Field label="SPY last close" value={f.spyClose} onChange={set("spyClose")} type="number" />
-          <Field label="SPY volume" value={f.spyVol} onChange={set("spyVol")} type="number" />
-          <Field label="SPY 20-day avg volume" value={f.spyAvg} onChange={set("spyAvg")} type="number" />
-          <label className="flex items-center gap-2 text-xs">
-            <input type="checkbox" checked={f.cpiVerified} onChange={(e) => setF((s) => ({ ...s, cpiVerified: e.target.checked }))} />
-            CPI dates verified
+          <label className="flex flex-col gap-1 text-xs sm:col-span-3">
+            <span className="text-fg/70">Symbols to scan (up to 25)</span>
+            <input className="rounded-md border border-fg/20 bg-transparent px-2 py-2 text-sm" value={symbols} onChange={(e) => setSymbols(e.target.value.toUpperCase())} />
           </label>
-          <label className="flex flex-col gap-1 text-xs sm:col-span-4">
-            <span className="text-fg/70">Events (one per line: KIND ISO-time, e.g. CLAIMS 2026-12-10T07:30:00-06:00)</span>
-            <textarea
-              className="min-h-16 rounded-md border border-fg/20 bg-transparent px-2 py-2 text-sm"
-              value={f.events}
-              onChange={(e) => setF((s) => ({ ...s, events: e.target.value }))}
-            />
-          </label>
+          <button className="rounded-md bg-sky-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-60 sm:col-span-3" onClick={find} disabled={busy}>
+            {busy ? "Scanning…" : "Find trades"}
+          </button>
         </section>
 
-        <section className="rounded-lg border border-fg/15 p-3">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-semibold">
-              Verdict: {packet.verdict} · Score {packet.execution.score}/10
-            </h2>
-            <button className="rounded-md bg-sky-700 px-4 py-2 text-sm font-semibold text-white" onClick={paperTrade}>
-              Paper trade
-            </button>
-          </div>
-          {msg && <p className={`mb-2 text-sm ${msg.ok ? "text-emerald-500" : "text-red-500"}`}>{msg.text}</p>}
-          <ul className="divide-y divide-fg/10 text-sm">
-            {Object.entries(packet.execution.components).map(([k, v]) => (
-              <li key={k} className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:gap-3">
-                <span className="w-16 font-mono">{k}</span>
-                <Verdict v={packet.gates.find((g) => g.gate === k)?.verdict ?? (v.points ? "PASS" : "FAIL")} />
-                <span className="flex-1 text-fg/80">{v.reason}</span>
-                {!v.points && <span className="text-xs text-fg/50">{FIX_HINT[k]}</span>}
-              </li>
-            ))}
-          </ul>
-        </section>
+        {msg && <p className={`text-sm ${msg.ok ? "text-emerald-500" : "text-red-500"}`}>{msg.text}</p>}
+
+        {data && (
+          <section className="flex flex-col gap-3">
+            <p className="text-xs text-fg/60">
+              SPY trend: {data.ctx.spyTrend} · {data.findings.length} setups found · {data.skipped.length} skipped · {new Date(data.at).toLocaleTimeString()}
+            </p>
+            {data.findings.length === 0 && <p className="rounded-lg border border-fg/15 p-3 text-sm">No trade right now. Nothing passed. That is the engine working, not failing.</p>}
+            {data.findings.map((f) => {
+              const ready = f.packet.verdict === "READY FOR TALOS REVIEW";
+              return (
+                <article key={f.symbol} className={`rounded-lg border p-3 ${ready ? "border-emerald-600" : "border-fg/15"}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="font-semibold">
+                      {f.symbol} · {f.signal.direction === "bullish" ? "Bullish" : "Bearish"} · {NAMES[f.best.strategy]}
+                    </h2>
+                    <span className={`text-xs font-semibold ${ready ? "text-emerald-500" : "text-amber-500"}`}>
+                      {ready ? "READY" : "NOT READY"} · score {f.packet.execution.score}/10
+                    </span>
+                  </div>
+                  <p className="mt-1 text-sm">
+                    {f.best.legs.map((l) => `${l.side} ${l.instrument}`).join(" / ")} · qty {f.best.qty} · limit {f.best.limit.toFixed(2)}
+                    {f.best.expiry ? ` · exp ${f.best.expiry}` : ""}
+                  </p>
+                  <p className="text-sm text-fg/80">
+                    Risk {money(f.best.maxLossPerUnit * f.best.qty)} · Max gain {money(f.best.maxGainPerUnit == null ? null : f.best.maxGainPerUnit * f.best.qty)} · Win prob {(f.best.pop * 100).toFixed(0)}% · Edge{" "}
+                    {f.best.edge.toFixed(2)} per $1 · Breakeven {f.best.breakeven.toFixed(2)} · Target {f.best.target} · Stop {f.best.stop}
+                  </p>
+                  {f.best.modeled && <p className="text-xs text-amber-500">Option prices are modeled (no live chain). Refresh real bid/ask before trading.</p>}
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {f.packet.gates.map((g) => (
+                      <Chip key={g.gate} v={g.verdict} label={g.gate} />
+                    ))}
+                    <Chip v={f.packet.execution.components.Sizing.points ? "PASS" : "FAIL"} label="Size" />
+                  </div>
+                  <details className="mt-2 text-xs">
+                    <summary className="cursor-pointer text-fg/70">Why · other strategies</summary>
+                    <ul className="mt-1 list-disc pl-4 text-fg/70">
+                      {f.packet.gates.map((g) => (
+                        <li key={g.gate}>
+                          {g.gate} {g.verdict}: {g.reason}
+                        </li>
+                      ))}
+                      <li>Sizing: {f.packet.execution.components.Sizing.reason}</li>
+                    </ul>
+                    <div className="mt-2 flex flex-col gap-1">
+                      {f.alternatives.map((a) => (
+                        <CandidateRow key={a.strategy} c={a} />
+                      ))}
+                      {f.rejected.map((r) => (
+                        <div key={r} className="text-fg/50">
+                          {r}
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                  <button className="mt-3 rounded-md bg-sky-700 px-4 py-2 text-sm font-semibold text-white" onClick={() => paper(f)}>
+                    Paper trade
+                  </button>
+                </article>
+              );
+            })}
+            {data.skipped.length > 0 && (
+              <details className="text-xs text-fg/60">
+                <summary className="cursor-pointer">Skipped ({data.skipped.length})</summary>
+                <ul className="mt-1 list-disc pl-4">
+                  {[...data.skipped, ...data.dataErrors].map((s) => (
+                    <li key={s}>{s}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </section>
+        )}
 
         <section className="rounded-lg border border-fg/15 p-3 text-sm">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold">Paper ledger</h2>
-            <button className="text-xs text-fg/60 underline" onClick={() => setLedger(newLedger(new Date().toISOString().slice(0, 10)))}>
-              Reset
+            <button className="text-xs text-fg/60 underline" onClick={() => setLedger(newLedger(new Date().toISOString().slice(0, 10), acct))}>
+              Reset to {money(acct)}
             </button>
           </div>
           <p>
-            Cash ${ledger.cash.toFixed(2)} · Realized today ${ledger.realizedToday.toFixed(2)} (limit −${RAILS.dailyLossLimit}) · Open {ledger.positions.length}/
-            {RAILS.maxPositions}
+            Cash {money(ledger.cash)} · Realized today {money(ledger.realizedToday)} · Open {ledger.positions.length}/{rails.maxPositions}
           </p>
           <ul className="mt-2 divide-y divide-fg/10">
             {ledger.positions.map((p) => (
-              <li key={p.intentId} className="flex items-center justify-between py-2">
+              <li key={p.intentId} className="flex items-center justify-between gap-2 py-2">
                 <span>
-                  {p.symbol} ×{p.qty} · cost ${p.costBasis.toFixed(2)}
+                  {p.symbol} ×{p.qty} · max loss {money(p.maxLoss)}
                 </span>
-                <button className="rounded border border-fg/20 px-2 py-1 text-xs" onClick={() => closeAt(p.intentId)}>
-                  Close at current quotes
+                <button className="rounded border border-fg/20 px-2 py-1 text-xs" onClick={() => closeAtEntry(p.intentId)}>
+                  Close
                 </button>
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-xs text-fg/60">
-            Live unlock: {unlock.unlocked ? "criteria met" : unlock.reasons.join(" · ")}. Scores: {ledger.scoreHistory.join(", ") || "none yet"}. Broker check:{" "}
-            {reconcile(ledger, []).drift.length} positions not yet matched to broker.
-          </p>
+          <p className="mt-2 text-xs text-fg/60">Live unlock: {unlock.unlocked ? "criteria met" : unlock.reasons.join(" · ")}</p>
         </section>
       </div>
     </div>

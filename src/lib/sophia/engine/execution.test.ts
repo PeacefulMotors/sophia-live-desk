@@ -19,7 +19,7 @@ const NOW = Date.parse("2026-12-14T15:05:00Z");
 const now = () => NOW;
 const SECRET = "x".repeat(40);
 
-const ctx = { spyClose: 760, spyVolume: 2, spyVolumeAvg20: 1, events: [], cpiVerified: true };
+const ctx = { spyTrend: "up" as const, events: [], cpiVerified: true };
 
 // tiny SPY debit spread: buy 0.10/0.12, sell 0.09/0.11 → mid 0.01
 const legs: Leg[] = [
@@ -40,8 +40,14 @@ function intent(over: Partial<OrderIntent> = {}): OrderIntent {
       symbol: "SPY",
       entryTime: "2026-12-14T09:05:00-06:00",
       structure: "debit_spread",
+      direction: "bullish",
       debit: 0,
       qty: 1,
+      maxLossPerUnit: 3.3,
+      maxGainPerUnit: 3.7,
+      pop: 0.5,
+      legSpreadPct: 0.1,
+      minOpenInterest: 500,
       fillPrice: 0.01,
       target: 0.03,
       stop: 0.005,
@@ -106,14 +112,14 @@ test("limit below realistic price does not fill (like a real limit order)", asyn
 });
 
 test("daily loss limit blocks new entries", async () => {
-  const l = { ...newLedger("d"), realizedToday: -8 };
+  const l = { ...newLedger("d"), realizedToday: -30 };
   const r = await execute(intent(), { ledger: l, ctx, paper, now });
   assert.equal(r.ok, false);
   if (!r.ok) assert.equal(r.stage, "rails");
 });
 
 test("gate failure blocks before broker", async () => {
-  const r = await execute(intent(), { ledger: newLedger("d"), ctx: { ...ctx, spyClose: 700 }, paper, now });
+  const r = await execute(intent(), { ledger: newLedger("d"), ctx: { ...ctx, spyTrend: "down" as const }, paper, now });
   assert.equal(r.ok, false);
   if (!r.ok) assert.equal(r.stage, "gates");
 });

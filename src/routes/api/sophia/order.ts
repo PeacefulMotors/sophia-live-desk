@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { execute, newLedger, PaperBroker, unlockStatus, type Ledger, type OrderIntent } from "@/lib/sophia/engine/execution";
-import type { MarketContext } from "@/lib/sophia/engine/gates";
+import { railsFor, type MarketContext } from "@/lib/sophia/engine/gates";
 
 // TALOS -> SOPHIA order path. Same code path as live; only the broker differs.
 // POST /api/sophia/order  { intent: OrderIntent, ledger?: Ledger, context?: MarketContext }
@@ -29,7 +29,7 @@ export const Route = createFileRoute("/api/sophia/order")({
     handlers: {
       POST: async ({ request }) => {
         if (!authorized(request)) return json({ error: "unauthorized" }, 401);
-        let body: { intent?: OrderIntent; ledger?: Ledger; context?: MarketContext };
+        let body: { intent?: OrderIntent; ledger?: Ledger; context?: MarketContext; account?: number; risk?: number };
         try {
           body = await request.json();
         } catch {
@@ -44,7 +44,7 @@ export const Route = createFileRoute("/api/sophia/order")({
           return json({ ok: false, stage: "live-lock", reasons: ["live routing not enabled on this endpoint yet (needs server-side ledger + broker adapter)", ...unlockStatus(ledger).reasons] }, 403);
         }
         try {
-          const r = await execute({ ...intent, mode: "PAPER" }, { ledger, ctx: body.context ?? {}, paper: new PaperBroker() });
+          const r = await execute({ ...intent, mode: "PAPER" }, { ledger, ctx: body.context ?? {}, paper: new PaperBroker(), rails: railsFor(Math.max(1, Number(body.account) || 300), Math.min(0.25, Math.max(0.001, Number(body.risk) || 0.05))) });
           return json(r, r.ok ? 200 : 422);
         } catch (e) {
           return json({ ok: false, stage: "broker", reasons: [(e as Error).message] }, 500);
