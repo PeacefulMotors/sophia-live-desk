@@ -11,7 +11,6 @@
 //   4. a real broker adapter is registered (none ship in this file)
 // This module never retries, never splits, never market-orders.
 
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { RAILS, sophiaReview, type MarketContext, type SophiaPacket, type TradeCard } from "./gates.ts";
 
 export type Mode = "PAPER" | "LIVE";
@@ -130,25 +129,6 @@ export function approvalPayload(intent: Pick<OrderIntent, "id" | "symbol" | "leg
   return `${intent.id};${intent.symbol};${legs};${intent.qty};${intent.limit.toFixed(2)};${expiresAt}`;
 }
 
-export function signApproval(payload: string, secret: string) {
-  return createHmac("sha256", secret).update(payload).digest("hex");
-}
-
-/** token format: "<expiresAtMs>.<hexsig>" */
-export function verifyApproval(intent: OrderIntent, secret: string | undefined, now: number): string | null {
-  if (!secret || secret.length < 32) return "SOPHIA_OWNER_SECRET not set (min 32 chars)";
-  if (!intent.approval) return "no owner approval token";
-  const [expStr, sig] = intent.approval.split(".");
-  const exp = Number(expStr);
-  if (!Number.isFinite(exp) || !sig) return "malformed approval token";
-  if (now > exp) return "approval expired";
-  if (exp - now > APPROVAL_TTL_MS) return "approval window too long";
-  const want = Buffer.from(signApproval(approvalPayload(intent, exp), secret), "hex");
-  const got = Buffer.from(sig, "hex");
-  if (want.length !== got.length || !timingSafeEqual(want, got)) return "approval signature does not match this exact order";
-  return null;
-}
-
 export class PaperBroker implements BrokerAdapter {
   name = "sophia-paper";
   mode: Mode = "PAPER";
@@ -184,6 +164,8 @@ export type ExecuteDeps = {
   paper: BrokerAdapter;
   live?: BrokerAdapter;
   env?: { SOPHIA_LIVE_ENABLED?: string; SOPHIA_OWNER_SECRET?: string };
+  /** server-only HMAC check (approval.server.ts). Without it LIVE is always refused. */
+  verifyApproval?: (intent: OrderIntent, secret: string | undefined, now: number) => string | null;
   now?: () => number;
 };
 
@@ -244,7 +226,7 @@ export async function execute(intent: OrderIntent, deps: ExecuteDeps): Promise<A
     lock.push(...unlockStatus(deps.ledger).reasons);
     if (!deps.live) lock.push("no live broker adapter registered");
     if (lock.length) return { ok: false, stage: "live-lock", reasons: lock };
-    const bad = verifyApproval(intent, deps.env?.SOPHIA_OWNER_SECRET, t);
+    const bad = deps.verifyApproval ? deps.verifyApproval(intent, deps.env?.SOPHIA_OWNER_SECRET, t) : "approval verifier not available (server only)";
     if (bad) return { ok: false, stage: "approval", reasons: [bad] };
     broker = deps.live!;
   }

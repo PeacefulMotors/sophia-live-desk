@@ -10,12 +10,18 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as SophiaRouteImport } from './routes/sophia'
 import { Route as ApiSophiaOrderRouteImport } from './routes/api/sophia/order'
 import { Route as ApiSophiaReviewRouteImport } from './routes/api/sophia/review'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SophiaRoute = SophiaRouteImport.update({
+  id: '/sophia',
+  path: '/sophia',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiSophiaOrderRoute = ApiSophiaOrderRouteImport.update({
@@ -31,30 +37,34 @@ const ApiSophiaReviewRoute = ApiSophiaReviewRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/sophia': typeof SophiaRoute
   '/api/sophia/order': typeof ApiSophiaOrderRoute
   '/api/sophia/review': typeof ApiSophiaReviewRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/sophia': typeof SophiaRoute
   '/api/sophia/order': typeof ApiSophiaOrderRoute
   '/api/sophia/review': typeof ApiSophiaReviewRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/sophia': typeof SophiaRoute
   '/api/sophia/order': typeof ApiSophiaOrderRoute
   '/api/sophia/review': typeof ApiSophiaReviewRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/api/sophia/order' | '/api/sophia/review'
+  fullPaths: '/' | '/sophia' | '/api/sophia/order' | '/api/sophia/review'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/sophia/order' | '/api/sophia/review'
-  id: '__root__' | '/' | '/api/sophia/order' | '/api/sophia/review'
+  to: '/' | '/sophia' | '/api/sophia/order' | '/api/sophia/review'
+  id: '__root__' | '/' | '/sophia' | '/api/sophia/order' | '/api/sophia/review'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  SophiaRoute: typeof SophiaRoute
   ApiSophiaOrderRoute: typeof ApiSophiaOrderRoute
   ApiSophiaReviewRoute: typeof ApiSophiaReviewRoute
 }
@@ -66,6 +76,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sophia': {
+      id: '/sophia'
+      path: '/sophia'
+      fullPath: '/sophia'
+      preLoaderRoute: typeof SophiaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/sophia/order': {
@@ -87,6 +104,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  SophiaRoute: SophiaRoute,
   ApiSophiaOrderRoute: ApiSophiaOrderRoute,
   ApiSophiaReviewRoute: ApiSophiaReviewRoute,
 }

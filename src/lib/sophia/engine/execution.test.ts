@@ -9,11 +9,11 @@ import {
   PaperBroker,
   realisticNet,
   reconcile,
-  signApproval,
   type BrokerAdapter,
   type Leg,
   type OrderIntent,
 } from "./execution.ts";
+import { signApproval, verifyApproval } from "./approval.server.ts";
 
 const NOW = Date.parse("2026-12-14T15:05:00Z");
 const now = () => NOW;
@@ -140,7 +140,7 @@ function approved(i: OrderIntent, secret = SECRET, exp = NOW + 60_000) {
 test("LIVE refused when env flag off, even with everything else", async () => {
   const live = new FakeLive();
   const i = approved(intent({ mode: "LIVE" }));
-  const r = await execute(i, { ledger: unlockedLedger(), ctx, paper, live, env: { SOPHIA_OWNER_SECRET: SECRET }, now });
+  const r = await execute(i, { ledger: unlockedLedger(), ctx, paper, live, verifyApproval, env: { SOPHIA_OWNER_SECRET: SECRET }, now });
   assert.equal(r.ok, false);
   if (!r.ok) assert.equal(r.stage, "live-lock");
   assert.equal(live.calls, 0);
@@ -149,7 +149,7 @@ test("LIVE refused when env flag off, even with everything else", async () => {
 test("LIVE refused when unlock criteria not met", async () => {
   const live = new FakeLive();
   const i = approved(intent({ mode: "LIVE" }));
-  const r = await execute(i, { ledger: newLedger("d"), ctx, paper, live, env: { SOPHIA_LIVE_ENABLED: "true", SOPHIA_OWNER_SECRET: SECRET }, now });
+  const r = await execute(i, { ledger: newLedger("d"), ctx, paper, live, verifyApproval, env: { SOPHIA_LIVE_ENABLED: "true", SOPHIA_OWNER_SECRET: SECRET }, now });
   assert.equal(r.ok, false);
   if (!r.ok) assert.ok(r.reasons.some((x) => x.includes("consecutive")));
   assert.equal(live.calls, 0);
@@ -159,10 +159,10 @@ test("LIVE refused without approval, with tampered qty, with expired token", asy
   const live = new FakeLive();
   const env = { SOPHIA_LIVE_ENABLED: "true", SOPHIA_OWNER_SECRET: SECRET };
   const base = intent({ mode: "LIVE" });
-  const none = await execute(base, { ledger: unlockedLedger(), ctx, paper, live, env, now });
-  const tampered = await execute({ ...approved(base), qty: 2 }, { ledger: unlockedLedger(), ctx, paper, live, env, now });
-  const expired = await execute(approved(base, SECRET, NOW - 1), { ledger: unlockedLedger(), ctx, paper, live, env, now });
-  const tooLong = await execute(approved(base, SECRET, NOW + APPROVAL_TTL_MS + 1), { ledger: unlockedLedger(), ctx, paper, live, env, now });
+  const none = await execute(base, { ledger: unlockedLedger(), ctx, paper, live, verifyApproval, env, now });
+  const tampered = await execute({ ...approved(base), qty: 2 }, { ledger: unlockedLedger(), ctx, paper, live, verifyApproval, env, now });
+  const expired = await execute(approved(base, SECRET, NOW - 1), { ledger: unlockedLedger(), ctx, paper, live, verifyApproval, env, now });
+  const tooLong = await execute(approved(base, SECRET, NOW + APPROVAL_TTL_MS + 1), { ledger: unlockedLedger(), ctx, paper, live, verifyApproval, env, now });
   for (const r of [none, tampered, expired, tooLong]) {
     assert.equal(r.ok, false);
     if (!r.ok) assert.equal(r.stage, "approval");
@@ -177,6 +177,7 @@ test("LIVE goes to the live adapter only when every lock is satisfied", async ()
     ctx,
     paper,
     live,
+    verifyApproval,
     env: { SOPHIA_LIVE_ENABLED: "true", SOPHIA_OWNER_SECRET: SECRET },
     now,
   });
