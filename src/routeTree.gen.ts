@@ -10,33 +10,43 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ApiSophiaReviewRouteImport } from './routes/api/sophia/review'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSophiaReviewRoute = ApiSophiaReviewRouteImport.update({
+  id: '/api/sophia/review',
+  path: '/api/sophia/review',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/api/sophia/review': typeof ApiSophiaReviewRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/api/sophia/review': typeof ApiSophiaReviewRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/api/sophia/review': typeof ApiSophiaReviewRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths: '/' | '/api/sophia/review'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to: '/' | '/api/sophia/review'
+  id: '__root__' | '/' | '/api/sophia/review'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ApiSophiaReviewRoute: typeof ApiSophiaReviewRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +58,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/sophia/review': {
+      id: '/api/sophia/review'
+      path: '/api/sophia/review'
+      fullPath: '/api/sophia/review'
+      preLoaderRoute: typeof ApiSophiaReviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ApiSophiaReviewRoute: ApiSophiaReviewRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
