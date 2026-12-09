@@ -31,7 +31,7 @@ export function analyze(symbol: string, bars: Bar[], sources?: { source: string;
   // conservative drift: a third of the 20-day trend, annualized, capped at ±10%/yr.
   // A short trend is weak evidence; edge should come mostly from option pricing, not hope.
   const drift = Math.max(-0.1, Math.min(0.1, (ret20 * 252) / 20 / 3));
-  return { symbol, price, direction, rv: Math.max(rv, 0.05), drift, atr, sources };
+  return { symbol, price, direction, rv: Math.max(rv, 0.05), drift, atr, strength, sources };
 }
 
 export type Finding = {

@@ -20,6 +20,8 @@ export type Signal = {
   /** annualized drift used for POP, small, signed */
   drift: number;
   atr: number;
+  /** 20-day move in sigma units (signed) */
+  strength?: number;
   sources?: { source: string; price: number }[];
 };
 

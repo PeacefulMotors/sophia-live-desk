@@ -83,3 +83,35 @@ test("live chain with real liquidity → READY and paper-fills through execute()
   );
   assert.equal(r.ok, true, JSON.stringify(r));
 });
+
+import { funnel, pool } from "./funnel.ts";
+
+test("funnel: whole market -> liquid -> shortlist with core ETFs first", () => {
+  const rows = [
+    ...Array.from({ length: 12000 }, (_, i) => ({ symbol: `S${i}`, last: 1 + (i % 300), changePct: (i % 17) - 8, volume: (i % 50) * 100_000, marketCap: (i % 40) * 1e8, kind: "equity" as const })),
+    ...["SPY", "QQQ", "IWM"].map((s) => ({ symbol: s, last: 600, changePct: 0.5, volume: 5e7, marketCap: 0, kind: "etf" as const })),
+    { symbol: "JUNKW", last: 10, changePct: 30, volume: 1e8, marketCap: 1e10, kind: "equity" as const },
+    { symbol: "PENNY", last: 0.5, changePct: 40, volume: 1e9, marketCap: 1e9, kind: "equity" as const },
+  ];
+  const f = funnel(rows, { deep: 150 });
+  assert.equal(f.total, 12005);
+  assert.ok(f.liquid > 1000 && f.liquid < 12000);
+  assert.equal(f.shortlist.length, 150);
+  assert.deepEqual(f.shortlist.slice(0, 3), ["SPY", "QQQ", "IWM"]);
+  assert.ok(!f.shortlist.includes("JUNKW") && !f.shortlist.includes("PENNY"));
+});
+
+test("pool respects concurrency and survives failures", async () => {
+  let live = 0;
+  let peak = 0;
+  const r = await pool(Array.from({ length: 50 }, (_, i) => i), 8, async (i) => {
+    live++;
+    peak = Math.max(peak, live);
+    await new Promise((res) => setTimeout(res, 2));
+    live--;
+    if (i % 10 === 0) throw new Error("x");
+    return i * 2;
+  });
+  assert.ok(peak <= 8);
+  assert.equal(r.filter((x) => x !== undefined).length, 45);
+});

@@ -1,13 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { loadCalendar } from "@/lib/market/calendar.server";
 import { fetchNasdaqQuote } from "@/lib/market/nasdaq.server";
+import { fetchListedTape } from "@/lib/market/screener.server";
 import { fetchDailyBars, fetchLiveQuote } from "@/lib/market/yahoo.server";
 import { analyze, findTrades, type ScanInput } from "@/lib/sophia/engine/finder";
+import { funnel, pool } from "@/lib/sophia/engine/funnel";
 import { railsFor, type MarketContext } from "@/lib/sophia/engine/gates";
 import type { Chain, OptionQuote } from "@/lib/sophia/engine/strategies";
 
-// GET /api/sophia/find?symbols=SPY,QQQ&account=300&risk=0.05&positions=0
-// Read-only market scan. No orders, no account data. Max 25 symbols.
+// GET /api/sophia/find?account=300&risk=0.05&positions=0            -> WHOLE MARKET (all listed stocks + ETFs)
+// GET /api/sophia/find?symbols=SPY,QQQ&account=300                   -> just those symbols (max 200)
+// Read-only market scan. No orders, no account data.
+// Whole market: Nasdaq listing (~13k rows) -> liquidity filter -> top `deep` by liquidity x move
+// -> daily bars -> trend filter -> live option chains for the strongest `chains` -> builder + gates.
 
 type YOpt = { strike?: number; bid?: number; ask?: number; openInterest?: number; impliedVolatility?: number };
 
@@ -46,11 +51,22 @@ export const Route = createFileRoute("/api/sophia/find")({
     handlers: {
       GET: async ({ request }) => {
         const u = new URL(request.url);
-        const symbols = (u.searchParams.get("symbols") ?? "SPY,QQQ,IWM,AAPL,MSFT,NVDA,AMD,META,AMZN,GOOGL,TSLA,XLF,XLE,GLD,SLV")
-          .split(",")
-          .map((s) => s.trim().toUpperCase())
-          .filter((s) => /^[A-Z.-]{1,10}$/.test(s))
-          .slice(0, 25);
+        const t0 = Date.now();
+        const raw = (u.searchParams.get("symbols") ?? "ALL").trim().toUpperCase();
+        const deep = Math.min(300, Math.max(20, Number(u.searchParams.get("deep") ?? 150) || 150));
+        const chainsMax = Math.min(80, Math.max(5, Number(u.searchParams.get("chains") ?? 40) || 40));
+        let symbols: string[];
+        let universe = { total: 0, liquid: 0, mode: "list" as "list" | "market" };
+        const screenerPrice = new Map<string, number>();
+        if (raw === "" || raw === "ALL") {
+          const tape = await fetchListedTape().catch(() => ({ rows: [], quotes: [], count: 0 }));
+          for (const r of tape.rows) screenerPrice.set(r.symbol, r.last);
+          const f = funnel(tape.rows, { deep });
+          symbols = f.shortlist;
+          universe = { total: f.total, liquid: f.liquid, mode: "market" };
+        } else {
+          symbols = raw.split(",").map((s) => s.trim()).filter((s) => /^[A-Z.-]{1,10}$/.test(s)).slice(0, 200);
+        }
         const account = Math.min(1e9, Math.max(1, Number(u.searchParams.get("account") ?? 300) || 300));
         const risk = Math.min(0.25, Math.max(0.001, Number(u.searchParams.get("risk") ?? 0.05) || 0.05));
         const positions = Math.max(0, Math.floor(Number(u.searchParams.get("positions") ?? 0) || 0));
@@ -68,21 +84,57 @@ export const Route = createFileRoute("/api/sophia/find")({
           events: cal.map((e) => ({ kind: kindOf(e.name) as "FOMC" | "CPI" | "NFP" | "CLAIMS", time: e.at })),
         };
 
-        const inputs: ScanInput[] = [];
         const dataErrors: string[] = [];
-        await Promise.all(
-          symbols.map(async (s) => {
+        const market = universe.mode === "market";
+        // stage 1: daily bars for the shortlist (cheap), trend filter
+        const barsBy = await pool(
+          symbols,
+          16,
+          async (s) => {
             try {
-              const [bars, yq, nq, chain] = await Promise.all([fetchDailyBars(s), fetchLiveQuote(s).catch(() => null), fetchNasdaqQuote(s).catch(() => null), fetchChain(s)]);
-              const sources = [yq && { source: "yahoo", price: yq.last }, nq && { source: "nasdaq", price: nq.last }].filter(Boolean) as { source: string; price: number }[];
-              inputs.push({ symbol: s, bars, chain, sources });
+              return { s, bars: await fetchDailyBars(s) };
             } catch (e) {
               dataErrors.push(`${s}: ${(e as Error).message}`);
+              return undefined;
             }
-          }),
+          },
+          18_000,
         );
+        const trending = barsBy
+          .filter((x): x is { s: string; bars: Awaited<ReturnType<typeof fetchDailyBars>> } => !!x)
+          .map((x) => ({ ...x, sig: analyze(x.s, x.bars) }))
+          .filter((x) => !("skip" in x.sig))
+          .sort((a, b) => Math.abs((b.sig as { strength?: number }).strength ?? 0) - Math.abs((a.sig as { strength?: number }).strength ?? 0))
+          .slice(0, chainsMax);
+        // stage 2: second price source + live option chain for the strongest trends only
+        const inputs = (
+          await pool(
+            trending,
+            8,
+            async ({ s, bars }) => {
+              const [chain, second] = await Promise.all([
+                fetchChain(s),
+                market ? Promise.resolve(screenerPrice.get(s) ?? null) : fetchNasdaqQuote(s).then((q) => q?.last ?? null).catch(() => null),
+              ]);
+              const yq = market ? null : await fetchLiveQuote(s).catch(() => null);
+              const first = yq?.last ?? bars[bars.length - 1]?.c;
+              const sources = [first && { source: "yahoo", price: first }, second && { source: "nasdaq", price: second }].filter(Boolean) as { source: string; price: number }[];
+              return { symbol: s, bars, chain, sources } as ScanInput;
+            },
+            30_000,
+          )
+        ).filter((x): x is ScanInput => !!x);
         const { findings, skipped } = findTrades(inputs, rails, ctx);
-        return json({ rails, ctx, findings, skipped, dataErrors, scanned: symbols.length, at: new Date().toISOString() });
+        return json({
+          rails,
+          ctx,
+          findings: findings.slice(0, 50),
+          skipped: skipped.slice(0, 200),
+          dataErrors: dataErrors.slice(0, 50),
+          funnel: { mode: universe.mode, listed: universe.total, liquid: universe.liquid, deepScanned: symbols.length, trending: trending.length, withChains: inputs.filter((i) => i.chain).length, setups: findings.length },
+          ms: Date.now() - t0,
+          at: new Date().toISOString(),
+        });
       },
     },
   },

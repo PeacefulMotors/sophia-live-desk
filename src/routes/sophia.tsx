@@ -19,7 +19,8 @@ const NAMES: Record<Candidate["strategy"], string> = {
   shares: "Shares",
 };
 
-type FindResponse = { rails: Rails; ctx: MarketContext; findings: Finding[]; skipped: string[]; dataErrors: string[]; at: string };
+type FunnelStats = { mode: "list" | "market"; listed: number; liquid: number; deepScanned: number; trending: number; withChains: number; setups: number };
+type FindResponse = { rails: Rails; ctx: MarketContext; findings: Finding[]; skipped: string[]; dataErrors: string[]; at: string; funnel?: FunnelStats; ms?: number };
 
 const money = (n: number | null | undefined) => (n != null && Number.isFinite(n) ? `$${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : "unlimited");
 
@@ -56,7 +57,7 @@ function CandidateRow({ c }: { c: Candidate }) {
 function SophiaFinder() {
   const [account, setAccount] = useState("300");
   const [riskPct, setRiskPct] = useState("5");
-  const [symbols, setSymbols] = useState("SPY,QQQ,IWM,AAPL,MSFT,NVDA,AMD,META,AMZN,GOOGL,TSLA,XLF,XLE,GLD,SLV");
+  const [symbols, setSymbols] = useState("ALL");
   const [ledger, setLedger] = useState<Ledger>(() => newLedger(new Date().toISOString().slice(0, 10), 300));
   const [data, setData] = useState<FindResponse | null>(null);
   const [busy, setBusy] = useState(false);
@@ -146,11 +147,11 @@ function SophiaFinder() {
             {money(rails.dailyLossLimit)}.
           </div>
           <label className="flex flex-col gap-1 text-xs sm:col-span-3">
-            <span className="text-fg/70">Symbols to scan (up to 25)</span>
+            <span className="text-fg/70">Scan: ALL = every listed stock + ETF, or type symbols (SPY,QQQ,…)</span>
             <input className="rounded-md border border-fg/20 bg-transparent px-2 py-2 text-sm" value={symbols} onChange={(e) => setSymbols(e.target.value.toUpperCase())} />
           </label>
           <button className="rounded-md bg-sky-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-60 sm:col-span-3" onClick={find} disabled={busy}>
-            {busy ? "Scanning…" : "Find trades"}
+            {busy ? (symbols.trim().toUpperCase() === "ALL" ? "Scanning the whole market…" : "Scanning…") : "Find trades"}
           </button>
         </section>
 
@@ -158,8 +159,15 @@ function SophiaFinder() {
 
         {data && (
           <section className="flex flex-col gap-3">
+            {data.funnel?.mode === "market" && (
+              <p className="rounded-lg border border-fg/15 p-2 text-xs text-fg/80">
+                Whole market: {data.funnel.listed.toLocaleString()} listed → {data.funnel.liquid.toLocaleString()} liquid → {data.funnel.deepScanned} deep-scanned →{" "}
+                {data.funnel.trending} clean trends → {data.funnel.withChains} with live options → <b>{data.funnel.setups} setups</b>
+                {data.ms ? ` · ${(data.ms / 1000).toFixed(1)}s` : ""}
+              </p>
+            )}
             <p className="text-xs text-fg/60">
-              SPY trend: {data.ctx.spyTrend} · {data.findings.length} setups found · {data.skipped.length} skipped · {new Date(data.at).toLocaleTimeString()}
+              SPY trend: {data.ctx.spyTrend} · {data.findings.length} setups shown · {data.skipped.length} skipped · {new Date(data.at).toLocaleTimeString()}
             </p>
             {data.findings.length === 0 && <p className="rounded-lg border border-fg/15 p-3 text-sm">No trade right now. Nothing passed. That is the engine working, not failing.</p>}
             {data.findings.map((f) => {
