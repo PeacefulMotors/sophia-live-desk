@@ -29,7 +29,7 @@ function validCard(c: unknown): c is TradeCard {
   if (!c || typeof c !== "object") return false;
   const x = c as Record<string, unknown>;
   return (
-    typeof x.symbol === "string" && /^[A-Za-z.\-]{1,10}$/.test(x.symbol) &&
+    typeof x.symbol === "string" && /^[A-Za-z.-]{1,10}$/.test(x.symbol) &&
     typeof x.entryTime === "string" &&
     typeof x.structure === "string" &&
     typeof x.debit === "number" && Number.isFinite(x.debit) && x.debit >= 0 &&
