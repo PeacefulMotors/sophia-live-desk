@@ -1,4 +1,4 @@
-import type { PaperSlot } from "./	ypes";
+import type { PaperSlot } from "./types";
 
 export type SessionState = {
   phase: "preopen" | "open" | "closed" | "weekend";

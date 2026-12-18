@@ -24,7 +24,7 @@ export type McResult = {
   note: string;
   seed: number;
   elapsedMs: number;
-);
+};
 
 export type McInput = {
   start: number;
@@ -43,7 +43,7 @@ export type McInput = {
   returns?: number[];
   costPerTrade?: number;
   maxLeverage?: number;
-);
+};
 
 function mulberry(seed: number) {
   let a = seed >>> 0;
@@ -131,7 +131,7 @@ export function monteCarlo(opts: McInput): McResult {
       } else {
         shock = randn(rand) * opts.sigma;
       }
-      const tradePnl = opts expectancy + shock - cost;
+      const tradePnl = opts.expectancy + shock - cost;
       eq = Math.max(0, eq + tradePnl);
       peak = Math.max(peak, eq);
       maxDd = Math.max(maxDd, peak - eq);
@@ -171,14 +171,14 @@ export function monteCarlo(opts: McInput): McResult {
     jump: "Jump-diffusion — fat-tail crash shocks layered on GBM.",
     garch: "GARCH(1,1) — volatility clustering, shocks feed next period's variance.",
     bootstrap: "Historical bootstrap — resamples your actual return series.",
-    student: `Student-t df=${df} — heavy tails without jumps.",
+    student: `Student-t df=${df} — heavy tails without jumps.`,
   };
 
   return {
     model,
     paths,
     start: opts.start,
-    expectancy: opts expectancy,
+    expectancy: opts.expectancy,
     sigma: opts.sigma,
     trades: opts.trades,
     pRuin: ruinFlags.reduce((s, x) => s + x, 0) / paths,
@@ -193,7 +193,7 @@ export function monteCarlo(opts: McInput): McResult {
     sharpe: Math.round(sharpe * 100) / 100,
     winRate: Math.round((wins / paths) * 1000) / 10,
     series,
-    note: `${modelNotes[model]} Antithetic-free crude MC, ${paths} paths. Quantum Lab has no broker authority and does not claim quantum advantage.",
+    note: `${modelNotes[model]} Antithetic-free crude MC, ${paths} paths. Quantum Lab has no broker authority and does not claim quantum advantage.`,
     seed,
     elapsedMs: Math.round(performance.now() - t0),
   };
