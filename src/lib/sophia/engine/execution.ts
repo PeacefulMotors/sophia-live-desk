@@ -66,7 +66,7 @@ export type Ledger = {
   humanMustApprove: boolean;
 };
 
-export type Rejection = { ok: false; stage: "gates" | "rails" | "live-lock" | "approval" | "quote" | "broker"; reasons: string[] };
+export type Rejection = { ok: false; stage: "gates" | "rails" | "live-lock" | "approval" | "quote" | "accuracy" | "broker"; reasons: string[] };
 export type Accepted = { ok: true; fill: Fill; ledger: Ledger; packet: SophiaPacket };
 
 export interface BrokerAdapter {
@@ -170,6 +170,8 @@ export type ExecuteDeps = {
   rails?: Rails;
   verifyApproval?: (intent: OrderIntent, secret: string | undefined, now: number) => string | null;
   now?: () => number;
+  /** result of verifyAccuracy() (accuracy.ts). Required for LIVE; refused if not ok in any mode. */
+  accuracy?: { ok: boolean; errors: string[] };
 };
 
 /** The whole path: gates -> rails -> (live lock + approval) -> broker -> ledger. */
@@ -185,6 +187,10 @@ export async function execute(intent: OrderIntent, deps: ExecuteDeps): Promise<A
   if (deps.ledger.fills.some((f) => f.intentId === intent.id)) return { ok: false, stage: "rails", reasons: [`duplicate intent ${intent.id}`] };
   const qAge = t - Date.parse(intent.quoteTime);
   if (!(qAge >= 0 && qAge <= MAX_QUOTE_AGE_MS)) return { ok: false, stage: "quote", reasons: [`quote is ${Math.round(qAge / 1000)}s old (max ${MAX_QUOTE_AGE_MS / 1000}s)`] };
+
+  // 0b. accuracy layer
+  if (deps.accuracy && !deps.accuracy.ok) return { ok: false, stage: "accuracy", reasons: deps.accuracy.errors };
+  if (intent.mode === "LIVE" && !deps.accuracy) return { ok: false, stage: "accuracy", reasons: ["LIVE requires a cross-checked accuracy report"] };
 
   // 1. gates — card is scored with the realistic price, not mid
   let net;

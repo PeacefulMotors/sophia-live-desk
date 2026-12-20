@@ -35,7 +35,7 @@ function uniq(list: string[]) {
 export const runScan = createServerFn({ method: "POST" })
   .validator((input: unknown) => ScanInput.parse(input ?? {}))
   .handler(async ({ data }) => {
-    const { fetchDailyBars, fetchFiveMinBars } = await import("@/lib/market/yahoo.server");
+    const { fetchDailyBars, fetchFiveMinBars } = await import("@/lib/market/feeds.server");
     const { fetchFusedQuotes } = await import("@/lib/market/tape.server");
     const { fetchListedTape, pickMarketScan } = await import("@/lib/market/screener.server");
     const requested = (data.symbols?.length ? data.symbols : [...WATCHLIST]).map((s) => s.toUpperCase());
@@ -156,7 +156,7 @@ const CryptoScanInput = z.object({
 export const runCryptoScan = createServerFn({ method: "POST" })
   .validator((input: unknown) => CryptoScanInput.parse(input ?? {}))
   .handler(async ({ data }) => {
-    const { fetchDailyBars, fetchFiveMinBars, fetchLiveQuotes } = await import("@/lib/market/yahoo.server");
+    const { fetchDailyBars, fetchFiveMinBars, fetchLiveQuotes } = await import("@/lib/market/feeds.server");
     const symbols = uniq([...CRYPTO_NAMES, ...CRYPTO_SPOT]);
     const mode = (data.mode ?? "PAPER") as RuntimeMode;
     const equity = data.equity ?? RISK.sleeve;

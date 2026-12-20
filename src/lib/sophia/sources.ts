@@ -10,6 +10,9 @@ export type Access = "api" | "mcp" | "broker" | "browse";
 export type Source = { name: string; category: string; access: Access[]; cost: "free" | "freemium" | "paid" | "account"; gateUse?: string };
 
 export const SOURCES: Source[] = [
+  { name: "Alpaca Market Data", category: "charts", access: ["api"], cost: "free", gateUse: "primary prices, bars, options scan (free IEX + indicative options)" },
+  { name: "FRED", category: "macro", access: ["api"], cost: "free", gateUse: "10Y yield (DGS10), free key" },
+  { name: "Federal Reserve / BLS", category: "macro", access: ["api"], cost: "free", gateUse: "official FOMC/CPI/jobs dates for G2" },
   // Charts and technicals
   { name: "TradingView", category: "charts", access: ["browse"], cost: "freemium" },
   { name: "FinViz", category: "charts", access: ["browse"], cost: "freemium", gateUse: "screen + insider (Form 4) lane" },

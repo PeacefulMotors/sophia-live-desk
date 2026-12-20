@@ -125,6 +125,7 @@ test("gate failure blocks before broker", async () => {
 });
 
 // ---- LIVE slot ----
+const ACC_OK = { ok: true, errors: [] as string[] };
 class FakeLive implements BrokerAdapter {
   name = "fake-live";
   mode = "LIVE" as const;
@@ -146,7 +147,7 @@ function approved(i: OrderIntent, secret = SECRET, exp = NOW + 60_000) {
 test("LIVE refused when env flag off, even with everything else", async () => {
   const live = new FakeLive();
   const i = approved(intent({ mode: "LIVE" }));
-  const r = await execute(i, { ledger: unlockedLedger(), ctx, paper, live, verifyApproval, env: { SOPHIA_OWNER_SECRET: SECRET }, now });
+  const r = await execute(i, { ledger: unlockedLedger(), ctx, paper, live, verifyApproval, accuracy: ACC_OK, env: { SOPHIA_OWNER_SECRET: SECRET }, now });
   assert.equal(r.ok, false);
   if (!r.ok) assert.equal(r.stage, "live-lock");
   assert.equal(live.calls, 0);
@@ -155,7 +156,7 @@ test("LIVE refused when env flag off, even with everything else", async () => {
 test("LIVE refused when unlock criteria not met", async () => {
   const live = new FakeLive();
   const i = approved(intent({ mode: "LIVE" }));
-  const r = await execute(i, { ledger: newLedger("d"), ctx, paper, live, verifyApproval, env: { SOPHIA_LIVE_ENABLED: "true", SOPHIA_OWNER_SECRET: SECRET }, now });
+  const r = await execute(i, { ledger: newLedger("d"), ctx, paper, live, verifyApproval, accuracy: ACC_OK, env: { SOPHIA_LIVE_ENABLED: "true", SOPHIA_OWNER_SECRET: SECRET }, now });
   assert.equal(r.ok, false);
   if (!r.ok) assert.ok(r.reasons.some((x) => x.includes("consecutive")));
   assert.equal(live.calls, 0);
@@ -165,10 +166,10 @@ test("LIVE refused without approval, with tampered qty, with expired token", asy
   const live = new FakeLive();
   const env = { SOPHIA_LIVE_ENABLED: "true", SOPHIA_OWNER_SECRET: SECRET };
   const base = intent({ mode: "LIVE" });
-  const none = await execute(base, { ledger: unlockedLedger(), ctx, paper, live, verifyApproval, env, now });
-  const tampered = await execute({ ...approved(base), qty: 2 }, { ledger: unlockedLedger(), ctx, paper, live, verifyApproval, env, now });
-  const expired = await execute(approved(base, SECRET, NOW - 1), { ledger: unlockedLedger(), ctx, paper, live, verifyApproval, env, now });
-  const tooLong = await execute(approved(base, SECRET, NOW + APPROVAL_TTL_MS + 1), { ledger: unlockedLedger(), ctx, paper, live, verifyApproval, env, now });
+  const none = await execute(base, { ledger: unlockedLedger(), ctx, paper, live, verifyApproval, accuracy: ACC_OK, env, now });
+  const tampered = await execute({ ...approved(base), qty: 2 }, { ledger: unlockedLedger(), ctx, paper, live, verifyApproval, accuracy: ACC_OK, env, now });
+  const expired = await execute(approved(base, SECRET, NOW - 1), { ledger: unlockedLedger(), ctx, paper, live, verifyApproval, accuracy: ACC_OK, env, now });
+  const tooLong = await execute(approved(base, SECRET, NOW + APPROVAL_TTL_MS + 1), { ledger: unlockedLedger(), ctx, paper, live, verifyApproval, accuracy: ACC_OK, env, now });
   for (const r of [none, tampered, expired, tooLong]) {
     assert.equal(r.ok, false);
     if (!r.ok) assert.equal(r.stage, "approval");
@@ -183,11 +184,20 @@ test("LIVE goes to the live adapter only when every lock is satisfied", async ()
     ctx,
     paper,
     live,
-    verifyApproval,
+    verifyApproval, accuracy: ACC_OK,
     env: { SOPHIA_LIVE_ENABLED: "true", SOPHIA_OWNER_SECRET: SECRET },
     now,
   });
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.equal(live.calls, 1);
   if (r.ok) assert.equal(r.ledger.scoreHistory.length, 10, "live fills do not pad the paper streak");
+});
+
+test("accuracy layer: LIVE without a report is refused; a failed report blocks PAPER too", async () => {
+  const live = new FakeLive();
+  const r1 = await execute(approved(intent({ mode: "LIVE" })), { ledger: unlockedLedger(), ctx, paper, live, verifyApproval, env: { SOPHIA_LIVE_ENABLED: "true", SOPHIA_OWNER_SECRET: SECRET }, now });
+  assert.equal(r1.ok, false);
+  assert.equal((r1 as { stage: string }).stage, "accuracy");
+  const r2 = await execute(intent(), { ledger: newLedger("d"), ctx, paper, now, accuracy: { ok: false, errors: ["SPY: crossed market"] } });
+  assert.equal((r2 as { stage: string }).stage, "accuracy");
 });

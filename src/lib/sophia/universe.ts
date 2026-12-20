@@ -1,3 +1,4 @@
+import { SEEDED } from "./seeded";
 /** Universe from Notion board + every custom Robinhood list + IBKR. Cash indices map in market/symbols. */
 
 export type Sleeve =
@@ -439,6 +440,7 @@ export const WATCHLIST = uniq([
   ...ACTIVE_NAMES,
   ...BOARD_WATCH,
   ...BARCHART_WATCH,
+  ...SEEDED,
   ...OWN_LIST,
   ...JEWELS,
   ...HIGH_YIELD,
@@ -508,6 +510,7 @@ export const SCAN_CORE = new Set<string>(
     ...WEEKLY_DIV,
     ...JEWELS,
     ...BARCHART_WATCH,
+    ...SEEDED,
     ...BORING,
     ...PLACES,
     ...RANDOM_POSSIBLES,
