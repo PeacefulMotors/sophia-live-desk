@@ -42,3 +42,13 @@ Env vars (Netlify only): `ALPACA_KEY_ID`, `ALPACA_SECRET_KEY`, `SOPHIA_CONTACT_E
 
 Not yet tested against live endpoints: the Alpaca response shapes are covered by fake-fetch tests built from the docs.
 Run one real call with your keys before trusting a scan.
+
+## Seeding from FinViz, TradingView, Barchart (and anything else)
+
+Those sites are back in the source registry as they were. They have no connected machine feed (no API without a paid
+plan, and no login is ever handed to SOPHIA), so you seed from files you export yourself:
+
+    node --experimental-strip-types scripts/seed-import.ts finviz.csv tradingview.txt barchart.csv
+
+Accepts FinViz screener CSV (Ticker column), Barchart watchlist CSV (Symbol column), TradingView watchlist export,
+or any plain list of tickers. It rewrites `src/lib/sophia/seeded.ts`, which feeds the scan universe.
