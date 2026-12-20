@@ -26,7 +26,7 @@ export function decide(
   const size = sizeTrade(c, equity, cash, openCount, dailyPnl, mode);
   const reasons: string[] = [];
   const gaps: string[] = [
-    "No independent second source (Barchart Premier / TradingView) confirmed in this run — Yahoo + CNBC + Nasdaq public tape is fused instead.",
+    "Scan price comes from one licensed feed (Alpaca IEX). The independent second source is the IBKR quote, checked at order time.",
     "No earnings/event calendar row attached to this packet.",
     "Broker quote vs public last not dual-reconciled at fill time.",
     "Spread / NBBO quality not proven for a live send.",

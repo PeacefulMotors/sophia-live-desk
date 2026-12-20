@@ -1,46 +1,19 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { loadCalendar } from "@/lib/market/calendar.server";
-import { fetchNasdaqQuote } from "@/lib/market/nasdaq.server";
 import { fetchListedTape } from "@/lib/market/screener.server";
-import { fetchDailyBars, fetchLiveQuote } from "@/lib/market/yahoo.server";
+import { alpacaConfigured, fetchDailyBars, fetchLiveQuote, fetchOptionChain } from "@/lib/market/alpaca.server";
 import { analyze, findTrades, type ScanInput } from "@/lib/sophia/engine/finder";
 import { funnel, pool } from "@/lib/sophia/engine/funnel";
 import { railsFor, type MarketContext } from "@/lib/sophia/engine/gates";
-import type { Chain, OptionQuote } from "@/lib/sophia/engine/strategies";
 
 // GET /api/sophia/find?account=300&risk=0.05&positions=0            -> WHOLE MARKET (all listed stocks + ETFs)
 // GET /api/sophia/find?symbols=SPY,QQQ&account=300                   -> just those symbols (max 200)
 // Read-only market scan. No orders, no account data.
-// Whole market: Nasdaq listing (~13k rows) -> liquidity filter -> top `deep` by liquidity x move
+// Whole market: SOPHIA optionable universe (Alpaca-priced) -> liquidity filter -> top `deep` by liquidity x move
 // -> daily bars -> trend filter -> live option chains for the strongest `chains` -> builder + gates.
 
-type YOpt = { strike?: number; bid?: number; ask?: number; openInterest?: number; impliedVolatility?: number };
-
-async function fetchChain(symbol: string): Promise<Chain | undefined> {
-  try {
-    const base = `https://query2.finance.yahoo.com/v7/finance/options/${encodeURIComponent(symbol)}`;
-    const head = await fetch(base, { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(6000) });
-    if (!head.ok) return undefined;
-    const j = (await head.json()) as { optionChain?: { result?: { expirationDates?: number[] }[] } };
-    const exps = j.optionChain?.result?.[0]?.expirationDates ?? [];
-    const now = Date.now() / 1000;
-    // nearest expiry 21–45 days out
-    const exp = exps.find((e) => e - now >= 21 * 86400 && e - now <= 45 * 86400) ?? exps.find((e) => e - now >= 14 * 86400);
-    if (!exp) return undefined;
-    const res = await fetch(`${base}?date=${exp}`, { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(6000) });
-    if (!res.ok) return undefined;
-    const b = (await res.json()) as { optionChain?: { result?: { options?: { calls?: YOpt[]; puts?: YOpt[] }[] }[] } };
-    const o = b.optionChain?.result?.[0]?.options?.[0];
-    const map = (xs: YOpt[] = []): OptionQuote[] =>
-      xs.filter((x) => x.strike && (x.bid ?? 0) > 0 && (x.ask ?? 0) >= (x.bid ?? 0)).map((x) => ({ strike: x.strike!, bid: x.bid!, ask: x.ask!, oi: x.openInterest, iv: x.impliedVolatility }));
-    const calls = map(o?.calls);
-    const puts = map(o?.puts);
-    if (calls.length < 3 || puts.length < 3) return undefined;
-    return { expiry: new Date(exp * 1000).toISOString().slice(0, 10), dte: Math.round((exp - now) / 86400), calls, puts };
-  } catch {
-    return undefined;
-  }
-}
+// Options chain: Alpaca indicative feed (free, licensed). Scan-only; the order path re-confirms with IBKR.
+const fetchChain = (symbol: string) => fetchOptionChain(symbol).catch(() => undefined);
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
@@ -52,6 +25,7 @@ export const Route = createFileRoute("/api/sophia/find")({
       GET: async ({ request }) => {
         const u = new URL(request.url);
         const t0 = Date.now();
+        if (!alpacaConfigured()) return json({ error: "ALPACA_KEY_ID / ALPACA_SECRET_KEY not set. See docs/DATA-SUBSTITUTIONS.md", findings: [], skipped: [] }, 503);
         const raw = (u.searchParams.get("symbols") ?? "ALL").trim().toUpperCase();
         const deep = Math.min(300, Math.max(20, Number(u.searchParams.get("deep") ?? 150) || 150));
         const chainsMax = Math.min(80, Math.max(5, Number(u.searchParams.get("chains") ?? 40) || 40));
@@ -75,7 +49,7 @@ export const Route = createFileRoute("/api/sophia/find")({
         const spyBars = await fetchDailyBars("SPY").catch(() => []);
         const spySig = spyBars.length ? analyze("SPY", spyBars) : null;
         const spyTrend: MarketContext["spyTrend"] = spySig && !("skip" in spySig) ? (spySig.direction === "bullish" ? "up" : "down") : "flat";
-        const cal = await loadCalendar();
+        const cal = await loadCalendar(new Date());
         const kindOf = (n: string) => (/FOMC/i.test(n) ? "FOMC" : /CPI/i.test(n) ? "CPI" : /NFP|jobs/i.test(n) ? "NFP" : "CLAIMS");
         const ctx: MarketContext = {
           spyTrend,
@@ -112,13 +86,12 @@ export const Route = createFileRoute("/api/sophia/find")({
             trending,
             8,
             async ({ s, bars }) => {
-              const [chain, second] = await Promise.all([
-                fetchChain(s),
-                market ? Promise.resolve(screenerPrice.get(s) ?? null) : fetchNasdaqQuote(s).then((q) => q?.last ?? null).catch(() => null),
-              ]);
-              const yq = market ? null : await fetchLiveQuote(s).catch(() => null);
-              const first = yq?.last ?? bars[bars.length - 1]?.c;
-              const sources = [first && { source: "yahoo", price: first }, second && { source: "nasdaq", price: second }].filter(Boolean) as { source: string; price: number }[];
+              const chain = await fetchChain(s);
+              const live = market ? screenerPrice.get(s) : (await fetchLiveQuote(s).catch(() => null))?.last;
+              const first = live ?? bars[bars.length - 1]?.c;
+              // One licensed price source on the scan path, so G7 stays FLAG ("fewer than 2 sources") until IBKR
+              // confirms at order time. The scan never claims a cross-check it did not do.
+              const sources = [first && { source: "alpaca", price: first }].filter(Boolean) as { source: string; price: number }[];
               return { symbol: s, bars, chain, sources } as ScanInput;
             },
             30_000,

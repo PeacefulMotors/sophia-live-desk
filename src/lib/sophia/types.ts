@@ -19,7 +19,7 @@ export type RuntimeMode = "PAPER" | "LIVE_READ_ONLY" | "PAUSED";
 
 export type DeskTab = "desk" | "scan" | "paper" | "quantum" | "ops";
 
-export type QuoteSource = "yahoo" | "cnbc" | "nasdaq" | "robinhood";
+export type QuoteSource = "alpaca" | "ibkr" | "fred" | "snapshot" | "robinhood";
 
 export type MaStack = "bull" | "mixed" | "bear";
 
@@ -150,9 +150,11 @@ export type LiveQuote = {
 };
 
 export type SourceHealth = {
-  yahoo: boolean;
-  cnbc: boolean;
-  nasdaq: boolean;
+  /** Alpaca market data (free, licensed). */
+  alpaca: boolean;
+  /** FRED (10Y yield). */
+  fred: boolean;
+  /** Barchart and other terms-restricted sites are never called. */
   barchart: "blocked";
   at: string;
 };

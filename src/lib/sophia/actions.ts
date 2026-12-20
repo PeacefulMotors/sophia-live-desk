@@ -35,7 +35,7 @@ function uniq(list: string[]) {
 export const runScan = createServerFn({ method: "POST" })
   .validator((input: unknown) => ScanInput.parse(input ?? {}))
   .handler(async ({ data }) => {
-    const { fetchDailyBars, fetchFiveMinBars } = await import("@/lib/market/yahoo.server");
+    const { fetchDailyBars, fetchFiveMinBars } = await import("@/lib/market/alpaca.server");
     const { fetchFusedQuotes } = await import("@/lib/market/tape.server");
     const { fetchListedTape, pickMarketScan } = await import("@/lib/market/screener.server");
     const requested = (data.symbols?.length ? data.symbols : [...WATCHLIST]).map((s) => s.toUpperCase());
@@ -134,7 +134,7 @@ export const runScan = createServerFn({ method: "POST" })
       at: new Date().toISOString(),
       tickets,
       quotes: [...quoteMap.values()],
-      health: { ...fused.health, nasdaq: fused.health.nasdaq || listed.count > 0 },
+      health: fused.health,
       errors,
       replay,
       calendar,
@@ -156,7 +156,7 @@ const CryptoScanInput = z.object({
 export const runCryptoScan = createServerFn({ method: "POST" })
   .validator((input: unknown) => CryptoScanInput.parse(input ?? {}))
   .handler(async ({ data }) => {
-    const { fetchDailyBars, fetchFiveMinBars, fetchLiveQuotes } = await import("@/lib/market/yahoo.server");
+    const { fetchDailyBars, fetchFiveMinBars, fetchLiveQuotes } = await import("@/lib/market/alpaca.server");
     const symbols = uniq([...CRYPTO_NAMES, ...CRYPTO_SPOT]);
     const mode = (data.mode ?? "PAPER") as RuntimeMode;
     const equity = data.equity ?? RISK.sleeve;
@@ -284,7 +284,7 @@ export const pullQuotes = createServerFn({ method: "POST" })
       ok: true as const,
       at: new Date().toISOString(),
       quotes: [...quoteMap.values()],
-      health: { ...fused.health, nasdaq: fused.health.nasdaq || listed.count > 0 },
+      health: fused.health,
       calendar,
       cpi: cpiStatus(),
       marketCount: listed.count,

@@ -10,11 +10,14 @@ export type Access = "api" | "mcp" | "broker" | "browse";
 export type Source = { name: string; category: string; access: Access[]; cost: "free" | "freemium" | "paid" | "account"; gateUse?: string };
 
 export const SOURCES: Source[] = [
+  { name: "Alpaca Market Data", category: "charts", access: ["api"], cost: "free", gateUse: "G1 prices, bars, options scan (free IEX + indicative options, personal use)" },
+  { name: "FRED", category: "macro", access: ["api"], cost: "free", gateUse: "10Y yield (DGS10), free key" },
+  { name: "Federal Reserve / BLS", category: "macro", access: ["api"], cost: "free", gateUse: "official FOMC/CPI/jobs dates for G2" },
   // Charts and technicals
   { name: "TradingView", category: "charts", access: ["browse"], cost: "freemium" },
   { name: "FinViz", category: "charts", access: ["browse"], cost: "freemium", gateUse: "screen + insider (Form 4) lane" },
   { name: "Barchart Premier", category: "charts", access: ["browse"], cost: "account", gateUse: "GEX / walls context" },
-  { name: "Yahoo Finance", category: "charts", access: ["api"], cost: "free", gateUse: "G1 SPY close/volume, G7 source #1" },
+  { name: "Yahoo Finance", category: "charts", access: ["browse"], cost: "free", gateUse: "NOT USED: terms bar automated access. Replaced by Alpaca (see docs/DATA-SUBSTITUTIONS.md)" },
   { name: "MetaTrader 4", category: "charts", access: ["browse"], cost: "free" },
   // Fundamentals
   { name: "Morningstar", category: "fundamentals", access: ["browse"], cost: "paid" },
@@ -22,7 +25,7 @@ export const SOURCES: Source[] = [
   { name: "GuruFocus", category: "fundamentals", access: ["api", "browse"], cost: "paid" },
   { name: "Zacks", category: "fundamentals", access: ["browse"], cost: "freemium" },
   { name: "Seeking Alpha", category: "fundamentals", access: ["browse"], cost: "paid" },
-  { name: "Nasdaq.com", category: "fundamentals", access: ["api"], cost: "free", gateUse: "G7 source #2, earnings calendar" },
+  { name: "Nasdaq.com", category: "fundamentals", access: ["browse"], cost: "free", gateUse: "NOT USED: terms bar scraping. Earnings dates: Finnhub (env-gated) / SEC EDGAR 8-K 2.02" },
   { name: "MarketWatch", category: "news", access: ["browse"], cost: "freemium" },
   // Options flow / dark pool / gamma
   { name: "Tradytics", category: "options-flow", access: ["browse"], cost: "freemium" },
@@ -41,7 +44,7 @@ export const SOURCES: Source[] = [
   { name: "Trade Ideas", category: "ai-scan", access: ["browse"], cost: "paid" },
   { name: "AltIndex", category: "ai-scan", access: ["browse"], cost: "paid" },
   // News
-  { name: "CNBC", category: "news", access: ["api"], cost: "free", gateUse: "G7 source #3, headline lane" },
+  { name: "CNBC", category: "news", access: ["browse"], cost: "free", gateUse: "NOT USED: no licensed machine feed" },
   { name: "USA Today", category: "news", access: ["browse"], cost: "free" },
   { name: "Bloomberg", category: "news", access: ["browse"], cost: "paid" },
   { name: "Reuters Markets", category: "news", access: ["browse"], cost: "freemium" },
@@ -68,7 +71,7 @@ export const SOURCES: Source[] = [
   { name: "TC2000", category: "scanning", access: ["browse"], cost: "paid" },
   { name: "ProRealTime", category: "scanning", access: ["browse"], cost: "freemium" },
   { name: "Value Line", category: "fundamentals", access: ["browse"], cost: "paid" },
-  { name: "Investing.com", category: "macro", access: ["browse"], cost: "free", gateUse: "economic calendar cross-check for G2" },
+  { name: "Investing.com", category: "macro", access: ["browse"], cost: "free", gateUse: "human cross-check only; G2 reads official Fed/BLS dates in market/schedule.ts" },
   // Brokers / paper
   { name: "thinkorswim (Schwab)", category: "broker", access: ["broker", "api"], cost: "account", gateUse: "live adapter candidate (Schwab Trader API)" },
   { name: "Webull paperTrade", category: "broker", access: ["broker"], cost: "free" },

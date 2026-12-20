@@ -463,9 +463,8 @@ function ConnectionStrip({
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-surface px-3 py-2 text-xs text-muted">
       <Activity className="size-3.5 text-muted" />
-      {pill(health?.yahoo, "Yahoo")}
-      {pill(health?.cnbc, "CNBC")}
-      {pill(health?.nasdaq, "Nasdaq")}
+      {pill(health?.alpaca, "Alpaca")}
+      {pill(health?.fred, "FRED")}
       <span className="font-mono text-xs text-warn">Barchart blocked</span>
       <span className={`font-mono text-xs ${paperOn ? "text-up" : "text-warn"}`}>
         Paper school {paperOn ? "ON" : "off"} · {slot}
@@ -826,7 +825,7 @@ function DeskTab({
       changePct: 0,
       asOf: "",
       session: "pre" as const,
-      source: "yahoo" as const,
+      source: "snapshot" as const,
       kind: INDEX_META[sym]?.kind,
     };
   });
@@ -1064,10 +1063,6 @@ function DeskTab({
             <div>
               <dt className="text-muted">Options</dt>
               <dd>L3 · debit only</dd>
-            </div>
-            <div>
-              <dt className="text-muted">Last4</dt>
-              <dd className="font-mono">{snap.agentic.last4}</dd>
             </div>
           </dl>
           <p className="mt-3 text-xs text-subtle">
@@ -1543,9 +1538,8 @@ function OpsTab({
       <Card>
         <h2 className="text-sm font-medium">Source health</h2>
         <ul className="mt-3 space-y-1 font-mono text-sm">
-          <li className={health?.yahoo ? "text-up" : "text-down"}>Yahoo {health?.yahoo ? "up" : "down"}</li>
-          <li className={health?.cnbc ? "text-up" : "text-down"}>CNBC {health?.cnbc ? "up" : "down"}</li>
-          <li className={health?.nasdaq ? "text-up" : "text-down"}>Nasdaq listed {health?.nasdaq ? "up" : "down"}</li>
+          <li className={health?.alpaca ? "text-up" : "text-down"}>Alpaca market data {health?.alpaca ? "up" : "down"}</li>
+          <li className={health?.fred ? "text-up" : "text-down"}>FRED (10Y yield) {health?.fred ? "up" : "down"}</li>
           <li className="text-warn">Barchart blocked</li>
         </ul>
         <h3 className="mt-4 text-sm font-medium">Individual (read-only)</h3>

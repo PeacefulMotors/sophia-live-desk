@@ -33,3 +33,10 @@ No copyrighted text, charts or research is copied into SOPHIA. Not legal advice;
 - `src/lib/market/yahoo.server.ts`, `nasdaq.server.ts`, `cnbc.server.ts`, `screener.server.ts` call unofficial endpoints and send a browser-like User-Agent. → Replace with IBKR (quotes/chains) + SEC/FRED/BLS (calendars, fundamentals). Until replaced: site private, never used for an order, never cited as G7 source of record.
 - Live Netlify site `sophia-live-desk.netlify.app` is public and shows quotes. → Turn on Netlify password protection or SOPHIA login.
 - Accuracy layer's second-source check should pair IBKR with a licensed second feed (Alpaca), not Yahoo.
+
+## Enforcement in code (Dec 20, 2026)
+
+`licensedFetch` throws `UnlicensedSourceError` for Yahoo, Nasdaq.com, CNBC, Barchart, TradingView, Morningstar,
+Cboe web pages, MarketWatch and Stooq, and for any host not on the allowlist (Alpaca, SEC EDGAR, FRED, BLS,
+Federal Reserve, Finnhub). `src/lib/market/sources.test.ts` proves it. This is a technical guard, not legal advice.
+Confirm each provider's current terms before relying on it.

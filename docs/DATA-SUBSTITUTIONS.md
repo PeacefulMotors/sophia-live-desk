@@ -17,3 +17,28 @@ IBKR is connected and returns REALTIME data (verified Dec 20 2026). It becomes t
 
 Build order: (1) IBKR market-data adapter behind the same interface the Yahoo module exposes,
 (2) swap callers, (3) delete yahoo/nasdaq/cnbc modules, (4) add Alpaca second source to verifyAccuracy.
+
+---
+
+## Implemented (Dec 20, 2026): licensed free sources are now wired in
+
+The scraped Yahoo, CNBC and Nasdaq modules are deleted. Every outbound market-data call now goes through
+`src/lib/market/licensed.ts`, which refuses any host that is not on the allowlist, rate-limits each source,
+and sends an honest User-Agent.
+
+| Need | Source | Cost | Notes |
+|---|---|---|---|
+| Quotes, bars, volume | Alpaca Market Data | Free | Real-time IEX feed, personal use. IEX volume is a fraction of consolidated volume, so liquidity ranks are relative. |
+| Options chain (scan) | Alpaca options (indicative) + contracts API for open interest | Free | Indicative quotes. Scan only. The order path re-checks with IBKR. |
+| 10Y yield | FRED `DGS10` | Free key | Set `FRED_API_KEY`. |
+| FOMC / CPI / jobs dates | Fed and BLS published schedules, `src/lib/market/schedule.ts` | Free | Covers through 2027-07-02. `calendarCoverage()` warns before it runs out. |
+| Last earnings release | SEC EDGAR 8-K Item 2.02 | Free | Past events only. Needs `SOPHIA_CONTACT_EMAIL`. |
+| Second price source | IBKR quote, checked at order time | Account | The scan path has one licensed feed, so G7 stays FLAG until IBKR confirms. |
+
+Not available free and legal: live cash indices (SPX, VIX, DXY, DJI, RUT, COMP, SOX). They show the last saved
+snapshot labelled `snapshot` and are never presented as live.
+
+Env vars (Netlify only): `ALPACA_KEY_ID`, `ALPACA_SECRET_KEY`, `SOPHIA_CONTACT_EMAIL`, `FRED_API_KEY`.
+
+Not yet tested against live endpoints: the Alpaca response shapes are covered by fake-fetch tests built from the docs.
+Run one real call with your keys before trusting a scan.
