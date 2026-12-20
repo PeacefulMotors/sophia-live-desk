@@ -88,3 +88,17 @@ test("chain merge: union strikes, tighter spread wins, OI filled, disagreeing st
   assert.ok(k.has(110) && k.has(115));
   assert.equal(mergeChains(a, undefined), a);
 });
+
+test("unusual whales: parse flow alerts and compute bias", async () => {
+  const { parseFlowAlerts, flowBias } = await import("./uw.parse.ts");
+  const a = parseFlowAlerts({ data: [
+    { ticker: "nvda", type: "call", strike: "200", expiry: "2027-01-15", total_premium: "500000", total_ask_side_prem: 400000, total_bid_side_prem: 100000, has_sweep: true },
+    { ticker: "NVDA", type: "put", strike: "180", expiry: "2027-01-15", total_premium: 100000, total_ask_side_prem: 90000, total_bid_side_prem: 10000 },
+    { ticker: "", total_premium: 5 },
+  ] });
+  assert.equal(a.length, 2);
+  const b = flowBias(a).get("NVDA")!;
+  assert.equal(b.count, 2);
+  assert.ok(Math.abs(b.bias - (500000 - 100000) / 600000) < 1e-9);
+  await assert.doesNotReject(async () => (await import("./licensed.ts")).ruleFor("https://api.unusualwhales.com/api/x"));
+});

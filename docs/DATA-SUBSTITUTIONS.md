@@ -52,3 +52,9 @@ plan, and no login is ever handed to SOPHIA), so you seed from files you export 
 
 Accepts FinViz screener CSV (Ticker column), Barchart watchlist CSV (Symbol column), TradingView watchlist export,
 or any plain list of tickers. It rewrites `src/lib/sophia/seeded.ts`, which feeds the scan universe.
+
+## Unusual Whales, Quant Data, other options sources (Dec 20, 2026)
+
+- **Unusual Whales**: wired (`src/lib/market/uw.server.ts`). Needs a paid API key in `UNUSUAL_WHALES_API_KEY`; personal use, no redistribution. Flow leaders are added to every market scan and each finding gets a `flow` block (bias, premium, agrees). Endpoint shapes not yet tested live. UW also has an official MCP server you can add to Claude directly.
+- **Quant Data**: no official API. The only MCP is unofficial and reverse-engineered from their web app, so it is not wired into SOPHIA. Use it yourself in Claude, or export from Quant Data and seed with scripts/seed-import.ts.
+- **FlashAlpha**: free tier (5 calls/day) for GEX/greeks; allowlisted, not wired (too few calls for a scan).

@@ -4,6 +4,7 @@ import { fetchListedTape } from "@/lib/market/screener.server";
 import { fetchChain, fetchDailyBars, fetchLiveQuote } from "@/lib/market/feeds.server";
 import { fetchNasdaqQuote } from "@/lib/market/nasdaq.server";
 import { legacyEnabled } from "@/lib/market/licensed";
+import { flowBySymbol, flowLeaders } from "@/lib/market/uw.server";
 import { analyze, findTrades, type ScanInput } from "@/lib/sophia/engine/finder";
 import { funnel, pool } from "@/lib/sophia/engine/funnel";
 import { railsFor, type MarketContext } from "@/lib/sophia/engine/gates";
@@ -34,7 +35,8 @@ export const Route = createFileRoute("/api/sophia/find")({
           const tape = await fetchListedTape().catch(() => ({ rows: [], quotes: [], count: 0 }));
           for (const r of tape.rows) screenerPrice.set(r.symbol, r.last);
           const f = funnel(tape.rows, { deep });
-          symbols = f.shortlist;
+          // Unusual Whales flow leaders always get a deep look (no-op without a key).
+          symbols = [...new Set([...(await flowLeaders().catch(() => [])), ...f.shortlist])];
           universe = { total: f.total, liquid: f.liquid, mode: "market" };
         } else {
           symbols = raw.split(",").map((s) => s.trim()).filter((s) => /^[A-Z.-]{1,10}$/.test(s)).slice(0, 200);
@@ -99,6 +101,12 @@ export const Route = createFileRoute("/api/sophia/find")({
           )
         ).filter((x): x is ScanInput => !!x);
         const { findings, skipped } = findTrades(inputs, rails, ctx);
+        // Attach unusual-flow context: agrees = flow premium leans the same way as the setup.
+        const flow = await flowBySymbol().catch(() => new Map());
+        for (const f of findings as { symbol?: string; direction?: string; flow?: unknown }[]) {
+          const x = f.symbol ? flow.get(f.symbol) : undefined;
+          if (x) f.flow = { ...x, agrees: (x.bias > 0) === (f.direction === "bullish") };
+        }
         return json({
           rails,
           ctx,

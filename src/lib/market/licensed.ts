@@ -22,6 +22,8 @@ export const SOURCES: SourceRule[] = [
   { id: "fred", hosts: ["api.stlouisfed.org"], status: "licensed", terms: "https://fred.stlouisfed.org/docs/api/terms_of_use.html", maxRps: 2, personalUseOnly: false },
   { id: "bls", hosts: ["www.bls.gov", "api.bls.gov"], status: "public-domain", terms: "https://www.bls.gov/opub/copyright-information.htm", maxRps: 1, personalUseOnly: false },
   { id: "federal-reserve", hosts: ["www.federalreserve.gov"], status: "public-domain", terms: "https://www.federalreserve.gov/disclaimer.htm", maxRps: 1, personalUseOnly: false },
+  { id: "unusual-whales", hosts: ["api.unusualwhales.com"], status: "licensed", terms: "https://unusualwhales.com/public-api", maxRps: 2, personalUseOnly: true, needsContact: false },
+  { id: "flashalpha", hosts: ["lab.flashalpha.com", "api.flashalpha.com"], status: "licensed", terms: "https://flashalpha.com", maxRps: 1, personalUseOnly: true, needsContact: false },
   { id: "finnhub", hosts: ["finnhub.io"], status: "licensed", terms: "https://finnhub.io/terms-of-service", maxRps: 1, personalUseOnly: true },
 ];
 
