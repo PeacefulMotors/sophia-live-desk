@@ -85,3 +85,11 @@ export async function licensedFetch(url: string, init: RequestInit = {}, deps: L
 export function _resetRateState() {
   lastCall.clear();
 }
+
+/**
+ * Owner-controlled switch for the legacy public-page sources (Yahoo, CNBC, Nasdaq). They are NOT licensed for
+ * automated use, so they are a fallback only, labelled "legacy" everywhere, and off when SOPHIA_LEGACY_SOURCES=off.
+ */
+export function legacyEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  return (env.SOPHIA_LEGACY_SOURCES ?? "on").toLowerCase() !== "off";
+}

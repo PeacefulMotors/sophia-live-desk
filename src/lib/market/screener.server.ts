@@ -1,5 +1,6 @@
 import { ACTIVE_NAMES, LIQUID_ETFS, MEGA_CAPS, OPTIONS_UNDERLYINGS, SECTOR_ETFS, WATCHLIST } from "@/lib/sophia/universe";
 import type { LiveQuote } from "@/lib/sophia/types";
+import { legacyEnabled } from "./licensed";
 import { alpacaConfigured, fetchLiveQuotesWithVolume } from "./alpaca.server";
 
 export type ListedRow = {
@@ -22,7 +23,7 @@ function uniq(xs: readonly string[]) {
   return [...new Set(xs.map((s) => s.toUpperCase()).filter((s) => /^[A-Z][A-Z.]{0,5}$/.test(s)))];
 }
 
-export async function fetchListedTape(): Promise<{ rows: ListedRow[]; quotes: LiveQuote[]; count: number }> {
+async function fetchAlpacaTape(): Promise<{ rows: ListedRow[]; quotes: LiveQuote[]; count: number }> {
   if (cache && Date.now() - cache.at < TTL) return { rows: cache.rows, quotes: cache.quotes, count: cache.rows.length };
   if (!alpacaConfigured()) return { rows: [], quotes: [], count: 0 };
   const universe = uniq([...OPTIONS_UNDERLYINGS, ...WATCHLIST, ...SECTOR_ETFS, ...MEGA_CAPS, ...ACTIVE_NAMES]);
@@ -40,6 +41,23 @@ export async function fetchListedTape(): Promise<{ rows: ListedRow[]; quotes: Li
   }));
   cache = { at: Date.now(), rows, quotes };
   return { rows, quotes, count: rows.length };
+}
+
+/**
+ * Whole-market tape. Legacy Nasdaq listing (~13k rows, terms-risk fallback) gives the broad universe when enabled;
+ * Alpaca rows (licensed) always win on price for names SOPHIA tracks. If the legacy list fails, Alpaca alone is used.
+ */
+export async function fetchListedTape(): Promise<{ rows: ListedRow[]; quotes: LiveQuote[]; count: number }> {
+  const [alp, leg] = await Promise.all([
+    fetchAlpacaTape().catch(() => ({ rows: [] as ListedRow[], quotes: [] as LiveQuote[], count: 0 })),
+    legacyEnabled() ? import("./screener.legacy.server").then((m) => m.fetchLegacyListedTape()).catch(() => null) : Promise.resolve(null),
+  ]);
+  if (!leg || !leg.rows.length) return alp;
+  const rows = new Map(leg.rows.map((r) => [r.symbol, r]));
+  for (const r of alp.rows) rows.set(r.symbol, { ...rows.get(r.symbol), ...r, volume: rows.get(r.symbol)?.volume || r.volume, marketCap: rows.get(r.symbol)?.marketCap || r.marketCap, name: rows.get(r.symbol)?.name || r.name });
+  const quotes = new Map(leg.quotes.map((q) => [q.symbol, q]));
+  for (const q of alp.quotes) quotes.set(q.symbol, q);
+  return { rows: [...rows.values()], quotes: [...quotes.values()], count: rows.size };
 }
 
 function isWarrant(symbol: string) {

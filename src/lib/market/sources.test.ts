@@ -74,3 +74,17 @@ test("snapshot volumes feed the liquidity ranking", async () => {
   assert.equal(v.get("XYZ"), 99);
   assert.equal(v.has("NONE"), false);
 });
+
+test("chain merge: union strikes, tighter spread wins, OI filled, disagreeing strikes dropped", async () => {
+  const { mergeChains } = await import("./chain.merge.ts");
+  const mk = (q: { strike: number; bid: number; ask: number; oi?: number }[]) => ({ expiry: "2027-01-22", dte: 33, calls: q, puts: q });
+  const a = mk([{ strike: 100, bid: 2, ask: 2.4 }, { strike: 105, bid: 1, ask: 1.2 }, { strike: 110, bid: 0.5, ask: 0.6 }]);
+  const b = mk([{ strike: 100, bid: 2.05, ask: 2.2, oi: 900 }, { strike: 105, bid: 3, ask: 3.1, oi: 50 }, { strike: 115, bid: 0.2, ask: 0.3, oi: 10 }]);
+  const m = mergeChains(a, b)!;
+  const k = new Map(m.calls.map((c) => [c.strike, c]));
+  assert.equal(k.get(100)!.ask, 2.2);
+  assert.equal(k.get(100)!.oi, 900);
+  assert.equal(k.has(105), false);
+  assert.ok(k.has(110) && k.has(115));
+  assert.equal(mergeChains(a, undefined), a);
+});

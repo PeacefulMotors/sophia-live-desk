@@ -465,6 +465,9 @@ function ConnectionStrip({
       <Activity className="size-3.5 text-muted" />
       {pill(health?.alpaca, "Alpaca")}
       {pill(health?.fred, "FRED")}
+      {pill(health?.yahoo, "Yahoo (legacy)")}
+      {pill(health?.cnbc, "CNBC (legacy)")}
+      {pill(health?.nasdaq, "Nasdaq (legacy)")}
       <span className="font-mono text-xs text-warn">Barchart blocked</span>
       <span className={`font-mono text-xs ${paperOn ? "text-up" : "text-warn"}`}>
         Paper school {paperOn ? "ON" : "off"} · {slot}
@@ -1540,6 +1543,9 @@ function OpsTab({
         <ul className="mt-3 space-y-1 font-mono text-sm">
           <li className={health?.alpaca ? "text-up" : "text-down"}>Alpaca market data {health?.alpaca ? "up" : "down"}</li>
           <li className={health?.fred ? "text-up" : "text-down"}>FRED (10Y yield) {health?.fred ? "up" : "down"}</li>
+          <li className={health?.yahoo ? "text-up" : "text-down"}>Yahoo (legacy, terms risk) {health?.yahoo ? "up" : "down"}</li>
+          <li className={health?.cnbc ? "text-up" : "text-down"}>CNBC (legacy, terms risk) {health?.cnbc ? "up" : "down"}</li>
+          <li className={health?.nasdaq ? "text-up" : "text-down"}>Nasdaq listed (legacy, terms risk) {health?.nasdaq ? "up" : "down"}</li>
           <li className="text-warn">Barchart blocked</li>
         </ul>
         <h3 className="mt-4 text-sm font-medium">Individual (read-only)</h3>

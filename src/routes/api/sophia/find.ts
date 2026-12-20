@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { loadCalendar } from "@/lib/market/calendar.server";
 import { fetchListedTape } from "@/lib/market/screener.server";
-import { alpacaConfigured, fetchDailyBars, fetchLiveQuote, fetchOptionChain } from "@/lib/market/alpaca.server";
+import { fetchChain, fetchDailyBars, fetchLiveQuote } from "@/lib/market/feeds.server";
+import { fetchNasdaqQuote } from "@/lib/market/nasdaq.server";
+import { legacyEnabled } from "@/lib/market/licensed";
 import { analyze, findTrades, type ScanInput } from "@/lib/sophia/engine/finder";
 import { funnel, pool } from "@/lib/sophia/engine/funnel";
 import { railsFor, type MarketContext } from "@/lib/sophia/engine/gates";
@@ -11,9 +13,6 @@ import { railsFor, type MarketContext } from "@/lib/sophia/engine/gates";
 // Read-only market scan. No orders, no account data.
 // Whole market: SOPHIA optionable universe (Alpaca-priced) -> liquidity filter -> top `deep` by liquidity x move
 // -> daily bars -> trend filter -> live option chains for the strongest `chains` -> builder + gates.
-
-// Options chain: Alpaca indicative feed (free, licensed). Scan-only; the order path re-confirms with IBKR.
-const fetchChain = (symbol: string) => fetchOptionChain(symbol).catch(() => undefined);
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
@@ -25,7 +24,6 @@ export const Route = createFileRoute("/api/sophia/find")({
       GET: async ({ request }) => {
         const u = new URL(request.url);
         const t0 = Date.now();
-        if (!alpacaConfigured()) return json({ error: "ALPACA_KEY_ID / ALPACA_SECRET_KEY not set. See docs/DATA-SUBSTITUTIONS.md", findings: [], skipped: [] }, 503);
         const raw = (u.searchParams.get("symbols") ?? "ALL").trim().toUpperCase();
         const deep = Math.min(300, Math.max(20, Number(u.searchParams.get("deep") ?? 150) || 150));
         const chainsMax = Math.min(80, Math.max(5, Number(u.searchParams.get("chains") ?? 40) || 40));
@@ -86,12 +84,15 @@ export const Route = createFileRoute("/api/sophia/find")({
             trending,
             8,
             async ({ s, bars }) => {
-              const chain = await fetchChain(s);
-              const live = market ? screenerPrice.get(s) : (await fetchLiveQuote(s).catch(() => null))?.last;
-              const first = live ?? bars[bars.length - 1]?.c;
-              // One licensed price source on the scan path, so G7 stays FLAG ("fewer than 2 sources") until IBKR
-              // confirms at order time. The scan never claims a cross-check it did not do.
-              const sources = [first && { source: "alpaca", price: first }].filter(Boolean) as { source: string; price: number }[];
+              const [chain, second] = await Promise.all([
+                fetchChain(s),
+                legacyEnabled() ? (market ? Promise.resolve(screenerPrice.get(s) ?? null) : fetchNasdaqQuote(s).then((q) => q?.last ?? null).catch(() => null)) : Promise.resolve(null),
+              ]);
+              const lq = market ? null : await fetchLiveQuote(s).catch(() => null);
+              const first = lq?.last ?? bars[bars.length - 1]?.c;
+              // Source #1 = Alpaca when available (else legacy), source #2 = Nasdaq listing (legacy). With legacy off, G7 stays FLAG
+              // until IBKR confirms at order time. The scan never claims a cross-check it did not do.
+              const sources = [first && { source: lq?.source ?? "alpaca", price: first }, second && { source: "nasdaq", price: second }].filter(Boolean) as { source: string; price: number }[];
               return { symbol: s, bars, chain, sources } as ScanInput;
             },
             30_000,

@@ -19,7 +19,7 @@ export type RuntimeMode = "PAPER" | "LIVE_READ_ONLY" | "PAUSED";
 
 export type DeskTab = "desk" | "scan" | "paper" | "quantum" | "ops";
 
-export type QuoteSource = "alpaca" | "ibkr" | "fred" | "snapshot" | "robinhood";
+export type QuoteSource = "alpaca" | "ibkr" | "fred" | "snapshot" | "robinhood" | "yahoo" | "cnbc" | "nasdaq";
 
 export type MaStack = "bull" | "mixed" | "bear";
 
@@ -152,6 +152,10 @@ export type LiveQuote = {
 export type SourceHealth = {
   /** Alpaca market data (free, licensed). */
   alpaca: boolean;
+  /** Legacy public-page sources: terms-risk fallback, switch off with SOPHIA_LEGACY_SOURCES=off. */
+  yahoo: boolean;
+  cnbc: boolean;
+  nasdaq: boolean;
   /** FRED (10Y yield). */
   fred: boolean;
   /** Barchart and other terms-restricted sites are never called. */

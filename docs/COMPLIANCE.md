@@ -40,3 +40,12 @@ No copyrighted text, charts or research is copied into SOPHIA. Not legal advice;
 Cboe web pages, MarketWatch and Stooq, and for any host not on the allowlist (Alpaca, SEC EDGAR, FRED, BLS,
 Federal Reserve, Finnhub). `src/lib/market/sources.test.ts` proves it. This is a technical guard, not legal advice.
 Confirm each provider's current terms before relying on it.
+
+## Legacy sources restored (Dec 20, 2026, owner decision)
+
+At the owner's request Yahoo, CNBC and the Nasdaq listing are back as FALLBACKS behind Alpaca. Their public terms
+do not permit automated access, so they are labelled "(legacy)" in the UI and carry a terms risk the owner has accepted.
+They do not go through `licensedFetch` (which still blocks them if called through it). Turn them all off with
+`SOPHIA_LEGACY_SOURCES=off` in Netlify. Replace them with licensed feeds as soon as one is found.
+Option chains now merge Alpaca and Yahoo for the same expiry: union of strikes, tighter spread wins, open interest
+filled from either, strikes whose mids disagree by more than 25% are dropped.
