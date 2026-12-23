@@ -1,11 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { LoginGate } from "@/components/auth/login-gate";
 import type { Finding } from "@/lib/sophia/engine/finder";
 import { railsFor, type MarketContext, type Rails } from "@/lib/sophia/engine/gates";
 import { closePosition, execute, newLedger, PaperBroker, unlockStatus, type Ledger } from "@/lib/sophia/engine/execution";
 import type { Candidate } from "@/lib/sophia/engine/strategies";
 
-export const Route = createFileRoute("/sophia")({ component: SophiaFinder });
+export const Route = createFileRoute("/sophia")({
+  component: () => (
+    <LoginGate>
+      <SophiaFinder />
+    </LoginGate>
+  ),
+});
 
 const LEDGER_KEY = "sophia.paper.ledger.v2";
 const SETTINGS_KEY = "sophia.settings.v1";
