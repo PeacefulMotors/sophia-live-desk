@@ -1,3 +1,4 @@
+import type { SourceId } from "./data-sources";
 import { LIQUID_ETFS as LIQUID_ETF_SET, WATCHLIST as UNIVERSE } from "./universe";
 
 export type Bar = {
@@ -17,9 +18,9 @@ export type Decision = "TRADE_ELIGIBLE" | "WATCH" | "ABSTAIN";
 
 export type RuntimeMode = "PAPER" | "LIVE_READ_ONLY" | "PAUSED";
 
-export type DeskTab = "desk" | "scan" | "paper" | "quantum" | "ops";
+export type DeskTab = "desk" | "talos" | "scan" | "paper" | "quantum" | "ops";
 
-export type QuoteSource = "yahoo" | "cnbc" | "nasdaq" | "robinhood";
+export type QuoteSource = SourceId | "robinhood";
 
 export type MaStack = "bull" | "mixed" | "bear";
 
@@ -154,6 +155,8 @@ export type SourceHealth = {
   cnbc: boolean;
   nasdaq: boolean;
   barchart: "blocked";
+  /** Keyed fallbacks that filled a gap on the last pull. Empty when the free sources covered everything. */
+  keyed?: SourceId[];
   at: string;
 };
 

@@ -1,10 +1,12 @@
-import { INDEX_META, INDEX_SYMBOLS, isCashIndex, isPlausibleIndexLast } from "@/lib/market/symbols";
+import { INDEX_META, isCashIndex, isPlausibleIndexLast } from "@/lib/market/symbols";
 import { SNAPSHOT_QUOTES } from "@/lib/sophia/snapshot";
 import { sessionState } from "@/lib/sophia/session";
 import { LIQUID_ETFS, type LiveQuote, type QuoteSource, type SourceHealth, type SourcePrint } from "@/lib/sophia/types";
+import type { SourceId } from "@/lib/sophia/data-sources";
+import { fetchQuote, isListedTicker } from "./chain.server";
 import { fetchCnbcQuotes } from "./cnbc.server";
 import { fetchNasdaqQuotes } from "./nasdaq.server";
-import { fetchLiveQuotes } from "./yahoo.server";
+import { fetchYahooBatch } from "./yahoo.server";
 
 function sessionLabel(): LiveQuote["session"] {
   const s = sessionState();
@@ -71,30 +73,14 @@ export async function fetchFusedQuotes(symbols: string[]): Promise<{
   health: SourceHealth;
 }> {
   const unique = [...new Set(symbols.map((s) => s.toUpperCase()))];
-  const indices = unique.filter((s) => isCashIndex(s));
   const nasdaqSyms = unique.filter((s) => !isCashIndex(s) && LIQUID_ETFS.has(s)).slice(0, 12);
-  const cnbcSyms = unique.filter((s) => !s.includes("-"));
+  const settle = (p: Promise<LiveQuote[]>) => p.then((q) => ({ ok: q.length > 0, q }), () => ({ ok: false, q: [] as LiveQuote[] }));
 
-  const cnbc = await fetchCnbcQuotes(cnbcSyms).then(
-    (q) => ({ ok: true as const, q }),
-    () => ({ ok: false as const, q: [] as LiveQuote[] }),
-  );
-
-  const have = new Set(cnbc.q.filter((q) => q.last > 0).map((q) => q.symbol));
-  const missing = unique.filter((s) => !have.has(s));
-  const yahooNeed = [...new Set([...indices, ...missing])].slice(0, 80);
-
-  const [yahoo, nasdaq] = await Promise.all([
-    yahooNeed.length
-      ? fetchLiveQuotes(yahooNeed).then(
-          (q) => ({ ok: true as const, q }),
-          () => ({ ok: false as const, q: [] as LiveQuote[] }),
-        )
-      : Promise.resolve({ ok: true as const, q: [] as LiveQuote[] }),
-    fetchNasdaqQuotes(nasdaqSyms).then(
-      (q) => ({ ok: true as const, q }),
-      () => ({ ok: false as const, q: [] as LiveQuote[] }),
-    ),
+  // Yahoo is the primary. CNBC and Nasdaq are free cross-checks that also cover its gaps.
+  const [yahoo, cnbc, nasdaq] = await Promise.all([
+    settle(fetchYahooBatch(unique)),
+    settle(fetchCnbcQuotes(unique.filter((s) => !s.includes("-")))),
+    settle(fetchNasdaqQuotes(nasdaqSyms)),
   ]);
 
   const by = new Map<string, LiveQuote[]>();
@@ -108,6 +94,16 @@ export async function fetchFusedQuotes(symbols: string[]): Promise<{
   add(cnbc.q);
   add(yahoo.q);
   add(nasdaq.q);
+
+  // Only symbols every free source missed go on to the keyed fallbacks, a few per pull.
+  const keyed = new Set<SourceId>();
+  const gaps = unique.filter((s) => isListedTicker(s) && !by.get(s)?.some((q) => q.last > 0)).slice(0, 8);
+  const none = async () => null;
+  for (const r of await Promise.all(gaps.map((s) => fetchQuote(s, { yahoo: none, cnbc: none })))) {
+    if (r.status !== "OK") continue;
+    add([r.data]);
+    if (r.attempts.some((x) => x.id === r.source && x.tier === "fallback")) keyed.add(r.source);
+  }
 
   const quotes: LiveQuote[] = unique.map((symbol) => {
     const parts = by.get(symbol) ?? [];
@@ -134,6 +130,7 @@ export async function fetchFusedQuotes(symbols: string[]): Promise<{
       cnbc: cnbc.ok,
       nasdaq: nasdaq.ok,
       barchart: "blocked",
+      keyed: [...keyed],
       at: new Date().toISOString(),
     },
   };
