@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, Pause, Play, Radio, RefreshCw, Shield } from "lucide-react";
 import { toast } from "sonner";
+import { TalosTab } from "@/components/desk/talos-tab";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { INDEX_META } from "@/lib/market/symbols";
-import { lookupSymbol, pullQuotes, runCryptoScan, runScan } from "@/lib/sophia/actions";
+import { lookupSymbol, pullQuotes, pullSources, runCryptoScan, runScan } from "@/lib/sophia/actions";
+import type { SourceRow } from "@/lib/sophia/data-sources";
 import { monteCarlo } from "@/lib/sophia/montecarlo";
 import { sessionState } from "@/lib/sophia/session";
 import { liveReadyHint, mistakeRate } from "@/lib/sophia/school";
@@ -41,6 +43,7 @@ import { compactTime, pct, usd } from "@/lib/utils";
 
 const TABS: { id: TabId; label: string }[] = [
   { id: "desk", label: "Desk" },
+  { id: "talos", label: "TALOS" },
   { id: "scan", label: "Scanner" },
   { id: "paper", label: "Paper" },
   { id: "quantum", label: "Quantum" },
@@ -390,6 +393,7 @@ export function CommandCenter() {
             onAddSymbol={(s) => useDesk.getState().addSymbol(s)}
           />
         ) : null}
+        {tab === "talos" ? <TalosTab /> : null}
         {tab === "scan" ? (
           <ScanTab
             tickets={tickets}
@@ -1524,8 +1528,46 @@ function OpsTab({
   health: SourceHealth | null;
 }) {
   const snap = BROKER_SNAPSHOT;
+  const [sources, setSources] = useState<SourceRow[]>([]);
+  useEffect(() => {
+    void pullSources().then(setSources, () => setSources([]));
+  }, []);
   return (
     <div className="grid gap-4 lg:grid-cols-2">
+      <Card>
+        <h2 className="text-sm font-medium">Data order</h2>
+        <p className="mt-2 text-xs text-muted">Free sources with no sign-up come first. A keyed source is tried only after they fail and only if its key is set.</p>
+        <ol className="mt-3 space-y-2 text-xs">
+          {sources.map((s) => (
+            <li key={s.id}>
+              <span className={`font-mono ${s.ready ? "text-up" : "text-subtle"}`}>{s.tier}</span> {s.name}
+              <span className="text-muted">
+                {" "}
+                {s.capabilities.join(", ")}
+                {s.ready ? "" : `, off until ${s.envKey} is set`}
+              </span>
+              {s.note ? <p className="text-muted">{s.note}</p> : null}
+              {s.attribution ? (
+                <a className="text-muted underline underline-offset-4" href={s.attribution.url} target="_blank" rel="noreferrer">
+                  {s.attribution.text}
+                </a>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+        {health?.keyed?.length ? <p className="mt-2 text-xs text-warn">Fallbacks used on the last pull: {health.keyed.join(", ")}</p> : null}
+      </Card>
+      <Card>
+        <h2 className="text-sm font-medium">Paper to autonomous: locked</h2>
+        <ol className="mt-3 list-decimal space-y-2 pl-4 text-sm text-muted">
+          <li>Ten paper fills in a row scored 7 or better, kept in a ledger on the server. That ledger is not built yet.</li>
+          <li>Frederick authorizes autonomy in chat, in writing.</li>
+          <li>Frederick turns off trade approval in the Robinhood app.</li>
+        </ol>
+        <p className="mt-3 text-xs text-warn">
+          These steps alone do not unlock live trading. The engine still demands approval ON and a signed approval for every order, and no live broker is connected. See docs/PAPER-TO-AUTONOMOUS.md.
+        </p>
+      </Card>
       <Card>
         <h2 className="text-sm font-medium">Research Law</h2>
         <ul className="mt-3 space-y-2 text-sm text-muted">
