@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SOPHIA Live Desk (Paper Only)</title>
+  <meta name="description" content="Type a ticker to see charts, news, earnings, six analysis lenses, option strategies and plain-dollar entries and exits. Paper only." />
+  <meta name="robots" content="noindex" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
+</head>
+<body>
+  <div class="terminal-shell">
+    <!-- TOP COMMAND BAR -->
+    <header class="cmd-bar">
+      <div class="cmd-brand">
+        <span class="brand-dot"></span>
+        <div>
+          <div class="brand-title">SOPHIA LIVE DESK <span class="badge-mode">PAPER ONLY · READ-ONLY</span></div>
+          <div class="brand-sub">Data &amp; Visualization Layer for TALOS (Risk Authority) · Peaceful Motors Command Center</div>
+        </div>
+      </div>
+
+      <form id="ticker-form" class="ticker-controls">
+        <input id="ticker-input" type="text" value="SPY" maxlength="11" placeholder="Any ticker" aria-label="Ticker symbol" />
+        <button type="submit" class="btn-primary">Load</button>
+        <div class="quick-tickers" id="quick-tickers">
+          <button type="button" data-sym="SPY" class="qt active">SPY</button>
+          <button type="button" data-sym="SLV" class="qt">SLV</button>
+          <button type="button" data-sym="META" class="qt">META</button>
+          <button type="button" data-sym="QQQ" class="qt">QQQ</button>
+          <button type="button" data-sym="AAPL" class="qt">AAPL</button>
+          <button type="button" data-sym="NVDA" class="qt">NVDA</button>
+          <button type="button" data-sym="TSLA" class="qt">TSLA</button>
+        </div>
+      </form>
+
+      <div class="refresh-controls">
+        <div class="refresh-meta">
+          <span id="market-state-badge" class="pill pill-neutral">MARKET</span>
+          <span class="mono" id="quote-ts">Quote: --</span>
+          <span class="mono" id="checked-ts">Checked: --</span>
+          <span class="mono countdown" id="refresh-countdown">Next: --s</span>
+        </div>
+        <button type="button" id="btn-refresh" class="btn-secondary">Refresh Now</button>
+      </div>
+    </header>
+
+    <div class="health-strip mono">
+      <span class="health-item ok">PAPER ONLY. LIVE TRADING LOCKED. Every order is a manual tap.</span>
+      <span class="health-item" id="data-source-badge">Loading</span>
+    </div>
+    <div id="load-error" class="red-banner hidden" role="alert"></div>
+
+    <!-- UNMISSABLE RED 7-GATE FAILURE BANNER -->
+    <div id="gate-red-banner" class="red-banner hidden" role="alert"></div>
+
+    <!-- ON-DESK SUPPORT / RESISTANCE ALERT BANNER -->
+    <div id="sr-alert-banner" class="sr-alert-banner hidden" role="alert"></div>
+
+    <!-- TICKER SUMMARY + ACTIVE CHANNEL RULE + SQUEEZE + EARNINGS -->
+    <section class="ticker-hero">
+      <div class="hero-left">
+        <div class="hero-sym-row">
+          <h1 id="hero-symbol">SPY</h1>
+          <span id="hero-name" class="hero-name">Loading...</span>
+          <span id="earnings-pill" class="pill pill-info mono">Earnings: --</span>
+        </div>
+        <div class="hero-price-row mono">
+          <span id="hero-price" class="price-big">--</span>
+          <span id="hero-change" class="price-chg">--</span>
+          <span id="hero-range" class="price-meta">H/L: --</span>
+          <span id="hero-vol" class="price-meta">Vol: --</span>
+        </div>
+      </div>
+      <div class="hero-right">
+        <div id="channel-rule-banner" class="rule-banner">
+          <span class="rule-phase mono" id="rule-phase">--</span>
+          <span id="rule-text">Loading active Trade-the-Channel rule...</span>
+        </div>
+        <div id="squeeze-strip" class="squeeze-strip mono">Squeeze status: --</div>
+      </div>
+    </section>
+
+    <section class="panel" id="rec-panel">
+      <div class="panel-header"><div class="panel-title">RECOMMENDATION <span id="rec-verdict" class="pill mono">--</span></div><div class="panel-note mono" id="rec-bias"></div></div>
+      <p id="rec-reason" class="rec-reason"></p>
+      <div id="range-box"></div>
+      <div id="rec-ticket"></div>
+      <div class="two-col-grid"><div><h3>Supporting clauses</h3><ul id="rec-for" class="clauses"></ul></div><div><h3>What could prove it wrong</h3><ul id="rec-against" class="clauses"></ul><p id="rec-card" class="fine"></p></div></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header"><div class="panel-title">OPTIONS STRATEGY MATRIX</div><div class="panel-note">One contract each, total position dollars. Tap prices are per share, in parentheses.</div></div>
+      <div id="matrix-grid" class="matrix-grid"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header"><div class="panel-title">FREE CHARTS HUB</div><button type="button" id="btn-tv" class="btn-xs">Show TradingView chart</button></div>
+      <div id="chart-links" class="chart-links"></div>
+      <div id="tv-box" class="hidden"></div>
+    </section>
+
+    <!-- STRIKE MAP -->
+    <section class="panel strikes-panel">
+      <div class="panel-header">
+        <div class="panel-title">STRIKE RECOMMENDATIONS <span id="trend-badge" class="pill pill-neutral mono">--</span></div>
+        <div class="panel-note mono">Reference strikes, marked on the daily chart. The recommendation above is the call.</div>
+      </div>
+      <div id="strikes-grid" class="strikes-grid"></div>
+    </section>
+
+    <!-- MAIN CHARTS + VOLUME PROFILE SIDEBAR + WICK ANALYSIS -->
+    <section class="panel chart-master-panel">
+      <div class="chart-toolbar">
+        <div class="toolbar-group">
+          <span class="tb-label">SMAs:</span>
+          <label class="chk"><input type="checkbox" data-overlay="sma5" /><span class="sw sw-sma5"></span>5</label>
+          <label class="chk"><input type="checkbox" data-overlay="sma10" /><span class="sw sw-sma10"></span>10</label>
+          <label class="chk"><input type="checkbox" data-overlay="sma20" checked /><span class="sw sw-sma20"></span>20</label>
+          <label class="chk"><input type="checkbox" data-overlay="sma30" /><span class="sw sw-sma30"></span>30</label>
+          <label class="chk"><input type="checkbox" data-overlay="sma50" checked /><span class="sw sw-sma50"></span>50</label>
+          <label class="chk"><input type="checkbox" data-overlay="sma200" checked /><span class="sw sw-sma200"></span>200</label>
+        </div>
+        <div class="toolbar-group">
+          <span class="tb-label">EMAs:</span>
+          <label class="chk"><input type="checkbox" data-overlay="ema9" checked /><span class="sw" style="background:#facc15"></span>9</label>
+          <label class="chk"><input type="checkbox" data-overlay="ema20" checked /><span class="sw" style="background:#2dd4bf"></span>20</label>
+          <label class="chk"><input type="checkbox" data-overlay="ema50" checked /><span class="sw" style="background:#fb7185"></span>50</label>
+          <label class="chk"><input type="checkbox" data-overlay="ema200" checked /><span class="sw" style="background:#c4b5fd"></span>200</label>
+        </div>
+        <div class="toolbar-group">
+          <span class="tb-label">Channels:</span>
+          <label class="chk"><input type="checkbox" data-overlay="vwap" checked /><span class="sw sw-vwap"></span>Anchored VWAP (±1σ/±2σ)</label>
+          <label class="chk"><input type="checkbox" data-overlay="reg" checked /><span class="sw sw-reg"></span>Regression</label>
+          <select id="reg-len-select" aria-label="Regression lookback">
+            <option value="20">20d</option>
+            <option value="30" selected>30d</option>
+            <option value="60">60d</option>
+          </select>
+          <label class="chk"><input type="checkbox" data-overlay="donchian" checked /><span class="sw sw-don"></span>Donchian 20</label>
+        </div>
+        <div class="toolbar-group">
+          <span class="tb-label">VWAP Anchor:</span>
+          <input type="date" id="anchor-date-input" title="Manual swing-low anchor override" />
+          <button type="button" id="btn-anchor-apply" class="btn-xs">Apply</button>
+          <button type="button" id="btn-anchor-reset" class="btn-xs">Auto</button>
+        </div>
+      </div>
+
+      <!-- SMA + CHANNEL LIVE LEGEND -->
+      <div id="chart-legend" class="chart-legend mono"></div>
+
+      <!-- DAILY CHART + VOLUME PROFILE SIDEBAR -->
+      <div class="daily-chart-grid">
+        <div class="chart-box">
+          <div class="chart-subhdr mono">
+            <span>DAILY OHLC CANDLESTICKS + CHANNELS + SMAs + STRIKE/GEX/MAX PAIN LEVELS</span>
+            <span id="ohlc-hover-readout">Hover candle for OHLCV &amp; wick details</span>
+          </div>
+          <div id="daily-chart" class="lwc-container"></div>
+        </div>
+        <aside class="vp-sidebar">
+          <div class="chart-subhdr mono">
+            <span>VOL PROFILE (60D)</span>
+            <span id="vp-poc-label">POC: --</span>
+          </div>
+          <div id="vp-bars" class="vp-bars mono"></div>
+          <div id="vp-footer" class="vp-footer mono">VAH: -- · VAL: --</div>
+        </aside>
+      </div>
+
+      <!-- WICK ANALYSIS BAR (ALWAYS VISIBLE + UPDATES ON HOVER) -->
+      <div id="wick-bar" class="wick-bar mono"></div>
+
+      <!-- 4-HOUR ANCHORED VWAP CHART STACKED DIRECTLY BELOW -->
+      <div class="chart-box chart-4h-box">
+        <div class="chart-subhdr mono">
+          <span>4-HOUR OHLC CANDLESTICKS + 4H ANCHORED VWAP CHANNEL (±1σ / ±2σ)</span>
+          <span id="vwap4h-meta">Anchor: --</span>
+        </div>
+        <div id="chart-4h" class="lwc-container lwc-4h"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header"><div class="panel-title">SIX LENSES</div><div class="panel-note">MISSING means no free source answered. Nothing is filled in.</div></div>
+      <div id="lens-grid" class="lens-grid"></div>
+    </section>
+
+    <div class="two-col-grid">
+      <section class="panel"><div class="panel-header"><div class="panel-title">NEWS AND CATALYSTS</div></div><div id="news-list"></div></section>
+      <section class="panel"><div class="panel-header"><div class="panel-title">EARNINGS AND EVENTS</div></div><div id="earnings-box"></div></section>
+    </div>
+
+    <!-- 7-GATE SCORECARD + SUPPORT/RESISTANCE AUTO-ALERTS -->
+    <div class="two-col-grid">
+      <section class="panel">
+        <div class="panel-header">
+          <div class="panel-title">LIVE 7-GATE SCORECARD <span id="gates-summary-pill" class="pill mono">--</span></div>
+          <div class="panel-note mono">SOPHIA live inputs · TALOS risk authority</div>
+        </div>
+        <div id="seven-gates-list" class="gates-list"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <div class="panel-title">SUPPORT / RESISTANCE AUTO-ALERTS</div>
+          <div class="panel-note">
+            <label class="chk mono"><input type="checkbox" id="notif-toggle" /> Browser Notifications</label>
+          </div>
+        </div>
+        <form id="sr-form" class="sr-form">
+          <select id="sr-type" aria-label="Level type">
+            <option value="RESISTANCE">Resistance</option>
+            <option value="SUPPORT">Support</option>
+          </select>
+          <input id="sr-price" type="number" step="0.01" placeholder="Price (e.g. 285.00)" required />
+          <input id="sr-note" type="text" placeholder="Note (optional)" />
+          <button type="submit" class="btn-primary">Add Level</button>
+        </form>
+        <div id="sr-levels-list" class="sr-list mono"></div>
+      </section>
+    </div>
+
+    <!-- OPTIONS CHAIN + IV RANK / MAX PAIN / GEX PANEL -->
+    <section class="panel">
+      <div class="panel-header">
+        <div class="panel-title">OPTIONS CHAIN · IV RANK · MAX PAIN · GAMMA EXPOSURE (GEX)</div>
+        <div class="panel-note mono" id="options-source-badge">Source: --</div>
+      </div>
+
+      <div id="iv-crush-banner" class="caution-banner hidden mono"></div>
+
+      <div class="metrics-grid mono" id="options-metrics-grid"></div>
+
+      <div class="options-controls">
+        <div class="toolbar-group">
+          <span class="tb-label">Expiration:</span>
+          <select id="opt-exp-select"></select>
+        </div>
+        <div class="toolbar-group">
+          <span class="tb-label">View:</span>
+          <button type="button" class="btn-xs active" data-optview="both">Calls | Strike | Puts</button>
+          <button type="button" class="btn-xs" data-optview="call">Calls Only</button>
+          <button type="button" class="btn-xs" data-optview="put">Puts Only</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table mono" id="options-table">
+          <thead id="options-thead"></thead>
+          <tbody id="options-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel"><details><summary class="panel-title">DATA SOURCES THIS LOAD</summary><div id="source-list" class="source-list mono"></div></details></section>
+
+    <footer class="desk-footer mono">SOPHIA Live Desk v3.0. Paper only. No orders are placed here. All times America/Chicago. Quotes can be delayed.</footer>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
