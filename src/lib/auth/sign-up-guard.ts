@@ -1,14 +1,12 @@
 /**
- * Sign-up guard: blocks registration unless the email is on the invite list.
- * Wired into the Better Auth sign-up hook via server.ts (frozen config reads this).
+ * Sign-up guard: blocks account creation unless the email is on the invite list.
+ * Wired into Better Auth's user.create hook in server.ts, so it covers every
+ * way an account can be created, including the Grok broker.
  */
-import { INVITE_ONLY, isInvited } from "./@/lib/auth/invites";
+import { isInvited } from "./invites.ts";
 
-export function assertCanSignUp(email: string): void {
-  if (!INVITE_ONLY) return;
-  if (!isInvited(email)) {
-    throw new Error(
-      "Registration is invite-only. Contact Frederick for an invite."
-    );
-  }
+export const NOT_INVITED_MESSAGE = "This desk is invite-only. That email is not on the invite list.";
+
+export function assertCanSignUp(email: string | null | undefined): void {
+  if (!isInvited(email)) throw new Error(NOT_INVITED_MESSAGE);
 }

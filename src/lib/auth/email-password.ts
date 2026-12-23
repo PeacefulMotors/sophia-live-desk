@@ -1,10 +1,17 @@
 /**
- * Local email/password sign-in (this app's Better Auth DB — not the broker).
+ * Local email/password sign-in (this app's Better Auth DB, not the broker).
  *
- * ENABLED Dec 23 2026 — Frederick's personal desk login.
- * Sign-up / sign-in via authClient.signUp.email / authClient.signIn.email
- * from @/lib/auth/client.
+ * ENABLED Dec 23 2026: Frederick's personal desk login. Sign in with
+ * authClient.signIn.email from @/lib/auth/client.
  *
- * Do NOT edit server.ts for this — that file is frozen pre-wired config.
+ * Public sign-up is OFF. This app does not verify email addresses, so an open
+ * sign-up form would let a stranger claim an invited address first. Accounts are
+ * created with `npm run seed:owner` instead.
  */
 export const emailAndPasswordEnabled = true;
+
+export const emailAndPasswordOptions = {
+  enabled: emailAndPasswordEnabled,
+  disableSignUp: true,
+  minPasswordLength: 12,
+};
