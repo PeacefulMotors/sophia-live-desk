@@ -1,26 +1,13 @@
+#!/usr/bin/env node
 /**
- * Seed Frederick's personal account for email/password sign-in.
- * Run once: node scripts/seed-frederick.mjs
- * Requires DATABASE_URL (Neon) or falls back to local PGLite.
- * Password is read from SEED_PASSWORD env var — never hardcode it.
+ * Kept so the earlier command still works. The first version imported the app's
+ * server module directly, which plain Node cannot load. The working script is
+ * seed-owner.mjs; set DATABASE_URL, OWNER_EMAIL and OWNER_PASSWORD
+ * (SEED_PASSWORD is still accepted), then run either file.
  */
-import { auth } from "../src/lib/auth/server.ts";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
-const email = "frederickm@peacefulmotors.com";
-const name = "Frederick D. Montgomery";
-const password = process.env.SEED_PASSWORD;
-
-if (!password) {
-  console.error("Set SEED_PASSWORD env var before running.");
-  process.exit(1);
-}
-
-const res = await auth.api.signUpEmail({
-  body: { email, password, name },
-});
-
-if (res?.user) {
-  console.log("Seeded:", res.user.email, res.user.id);
-} else {
-  console.log("Result:", JSON.stringify(res, null, 2));
-}
+const script = fileURLToPath(new URL("./seed-owner.mjs", import.meta.url));
+const run = spawnSync(process.execPath, [script, ...process.argv.slice(2)], { stdio: "inherit" });
+process.exit(run.status ?? 1);
