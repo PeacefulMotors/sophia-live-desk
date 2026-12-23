@@ -10,7 +10,10 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as SophiaRouteImport } from './routes/sophia'
+import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiSophiaDeskRouteImport } from './routes/api/sophia/desk'
 import { Route as ApiSophiaFindRouteImport } from './routes/api/sophia/find'
 import { Route as ApiSophiaOrderRouteImport } from './routes/api/sophia/order'
 import { Route as ApiSophiaReviewRouteImport } from './routes/api/sophia/review'
@@ -20,9 +23,24 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SophiaRoute = SophiaRouteImport.update({
   id: '/sophia',
   path: '/sophia',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
+  id: '/api/auth/$',
+  path: '/api/auth/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSophiaDeskRoute = ApiSophiaDeskRouteImport.update({
+  id: '/api/sophia/desk',
+  path: '/api/sophia/desk',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiSophiaFindRoute = ApiSophiaFindRouteImport.update({
@@ -43,14 +61,20 @@ const ApiSophiaReviewRoute = ApiSophiaReviewRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/login': typeof LoginRoute
   '/sophia': typeof SophiaRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/sophia/desk': typeof ApiSophiaDeskRoute
   '/api/sophia/find': typeof ApiSophiaFindRoute
   '/api/sophia/order': typeof ApiSophiaOrderRoute
   '/api/sophia/review': typeof ApiSophiaReviewRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/login': typeof LoginRoute
   '/sophia': typeof SophiaRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/sophia/desk': typeof ApiSophiaDeskRoute
   '/api/sophia/find': typeof ApiSophiaFindRoute
   '/api/sophia/order': typeof ApiSophiaOrderRoute
   '/api/sophia/review': typeof ApiSophiaReviewRoute
@@ -58,7 +82,10 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/login': typeof LoginRoute
   '/sophia': typeof SophiaRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/sophia/desk': typeof ApiSophiaDeskRoute
   '/api/sophia/find': typeof ApiSophiaFindRoute
   '/api/sophia/order': typeof ApiSophiaOrderRoute
   '/api/sophia/review': typeof ApiSophiaReviewRoute
@@ -67,21 +94,30 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/login'
     | '/sophia'
+    | '/api/auth/$'
+    | '/api/sophia/desk'
     | '/api/sophia/find'
     | '/api/sophia/order'
     | '/api/sophia/review'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/login'
     | '/sophia'
+    | '/api/auth/$'
+    | '/api/sophia/desk'
     | '/api/sophia/find'
     | '/api/sophia/order'
     | '/api/sophia/review'
   id:
     | '__root__'
     | '/'
+    | '/login'
     | '/sophia'
+    | '/api/auth/$'
+    | '/api/sophia/desk'
     | '/api/sophia/find'
     | '/api/sophia/order'
     | '/api/sophia/review'
@@ -89,7 +125,10 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  LoginRoute: typeof LoginRoute
   SophiaRoute: typeof SophiaRoute
+  ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiSophiaDeskRoute: typeof ApiSophiaDeskRoute
   ApiSophiaFindRoute: typeof ApiSophiaFindRoute
   ApiSophiaOrderRoute: typeof ApiSophiaOrderRoute
   ApiSophiaReviewRoute: typeof ApiSophiaReviewRoute
@@ -104,11 +143,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/sophia': {
       id: '/sophia'
       path: '/sophia'
       fullPath: '/sophia'
       preLoaderRoute: typeof SophiaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/auth/$': {
+      id: '/api/auth/$'
+      path: '/api/auth/$'
+      fullPath: '/api/auth/$'
+      preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/sophia/desk': {
+      id: '/api/sophia/desk'
+      path: '/api/sophia/desk'
+      fullPath: '/api/sophia/desk'
+      preLoaderRoute: typeof ApiSophiaDeskRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/sophia/find': {
@@ -137,7 +197,10 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  LoginRoute: LoginRoute,
   SophiaRoute: SophiaRoute,
+  ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiSophiaDeskRoute: ApiSophiaDeskRoute,
   ApiSophiaFindRoute: ApiSophiaFindRoute,
   ApiSophiaOrderRoute: ApiSophiaOrderRoute,
   ApiSophiaReviewRoute: ApiSophiaReviewRoute,
@@ -147,10 +210,11 @@ export const routeTree = rootRouteImport
   ._addFileTypes<FileRouteTypes>()
 
 import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
+import type { startInstance } from './start.ts'
 declare module '@tanstack/react-start' {
   interface Register {
     ssr: true
     router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
   }
 }
