@@ -35,7 +35,8 @@ function uniq(list: string[]) {
 export const runScan = createServerFn({ method: "POST" })
   .validator((input: unknown) => ScanInput.parse(input ?? {}))
   .handler(async ({ data }) => {
-    const { fetchDailyBars, fetchFiveMinBars } = await import("@/lib/market/yahoo.server");
+    const { fetchDailyBars } = await import("@/lib/market/chain.server");
+    const { fetchFiveMinBars } = await import("@/lib/market/yahoo.server");
     const { fetchFusedQuotes } = await import("@/lib/market/tape.server");
     const { fetchListedTape, pickMarketScan } = await import("@/lib/market/screener.server");
     const requested = (data.symbols?.length ? data.symbols : [...WATCHLIST]).map((s) => s.toUpperCase());
@@ -156,7 +157,9 @@ const CryptoScanInput = z.object({
 export const runCryptoScan = createServerFn({ method: "POST" })
   .validator((input: unknown) => CryptoScanInput.parse(input ?? {}))
   .handler(async ({ data }) => {
-    const { fetchDailyBars, fetchFiveMinBars, fetchLiveQuotes } = await import("@/lib/market/yahoo.server");
+    const { fetchDailyBars } = await import("@/lib/market/chain.server");
+    const { fetchFiveMinBars } = await import("@/lib/market/yahoo.server");
+    const { fetchFusedQuotes } = await import("@/lib/market/tape.server");
     const symbols = uniq([...CRYPTO_NAMES, ...CRYPTO_SPOT]);
     const mode = (data.mode ?? "PAPER") as RuntimeMode;
     const equity = data.equity ?? RISK.sleeve;
@@ -164,7 +167,7 @@ export const runCryptoScan = createServerFn({ method: "POST" })
     const openCount = data.openCount ?? 0;
     const dailyPnl = data.dailyPnl ?? 0;
 
-    const quotes = await fetchLiveQuotes(symbols).catch(() => []);
+    const quotes = await fetchFusedQuotes(symbols).then((r) => r.quotes.filter((q) => q.last > 0), () => []);
     const lastBy = Object.fromEntries(quotes.map((q) => [q.symbol, q.last]));
 
     let parent: ParentTape | null = null;
@@ -298,7 +301,7 @@ const LookupInput = z.object({
 export const lookupSymbol = createServerFn({ method: "POST" })
   .validator((input: unknown) => LookupInput.parse(input))
   .handler(async ({ data }) => {
-    const symbol = data.symbol.toUpperCase().replace(/[^A-Z.\-]/g, "");
+    const symbol = data.symbol.toUpperCase().replace(/[^A-Z.-]/g, "");
     if (!symbol) return { ok: false as const, error: "Bad symbol" };
     const { fetchFusedQuotes } = await import("@/lib/market/tape.server");
     const fused = await fetchFusedQuotes([symbol]);
@@ -306,3 +309,31 @@ export const lookupSymbol = createServerFn({ method: "POST" })
     if (!quote || quote.last <= 0) return { ok: false as const, error: `No public tape for ${symbol}` };
     return { ok: true as const, quote, health: fused.health };
   });
+
+const DeskSymbol = z.object({ symbol: z.string().trim().toUpperCase().regex(/^[A-Z][A-Z0-9.-]{0,9}$/, "That does not look like a ticker symbol.") });
+
+/** TALOS v3 read: six lenses, wicks, candles, nine strategies, location flags, 7 gates, options. Read only. */
+export const pullTalosDesk = createServerFn({ method: "POST" })
+  .validator((input: unknown) => DeskSymbol.parse(input))
+  .handler(async ({ data }) => {
+    const { loadTalosDesk } = await import("./talos/load.server");
+    return loadTalosDesk(data.symbol);
+  });
+
+/** 1 minute bars for the chart and volume profile, plus two years of daily bars for the backtest. */
+export const pullIntraday = createServerFn({ method: "POST" })
+  .validator((input: unknown) => DeskSymbol.parse(input))
+  .handler(async ({ data }) => {
+    const [{ fetchMinuteBars }, { fetchYahooBars }, { packBars }] = await Promise.all([
+      import("@/lib/market/intraday.server"),
+      import("@/lib/market/yahoo.server"),
+      import("./intraday"),
+    ]);
+    const [minute, daily] = await Promise.all([fetchMinuteBars(data.symbol), fetchYahooBars(data.symbol, "2y").catch(() => [])]);
+    return { minute: packBars(minute.bars), daily: packBars(daily), status: minute.status, note: minute.note };
+  });
+
+export const pullSources = createServerFn({ method: "GET" }).handler(async () => {
+  const { sourceRegistry } = await import("./data-sources");
+  return sourceRegistry();
+});
