@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, Pause, Play, Radio, RefreshCw, Shield } from "lucide-react";
 import { toast } from "sonner";
 import { TalosTab } from "@/components/desk/talos-tab";
+import { RuleRegistryPanel } from "@/components/desk/rule-registry-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -416,6 +417,9 @@ export function CommandCenter() {
         ) : null}
         {tab === "quantum" ? <QuantumTab /> : null}
         {tab === "ops" ? <OpsTab journal={journal} health={health} /> : null}
+
+        {/* Shared Trading Rule Registry: always visible on every desk tab, including TALOS. */}
+        <RuleRegistryPanel />
       </div>
     </div>
   );
